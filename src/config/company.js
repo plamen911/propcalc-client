@@ -15,6 +15,6 @@ export const our_broker_name = 'ЗАСТРАХОВАЙТЕ С ДАЙКЕ';
 export const our_office_name = 'ДЖЕНЕРАЛ БРОКЕР КЛУБ ООД';
 
 // Contact details.
-export const our_office_email = 'office@general-bg.com';
+export const our_office_email = 'general@zastrahovaite.com';
 export const our_office_phone1 = '+359 892 391 959';
 export const our_office_phone2 = '+359 899 116 117';
