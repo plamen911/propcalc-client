@@ -231,6 +231,38 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
     fetchOptions();
   }, [insurerData, formData]);
 
+  // Opens the service contract (Договор за възлагане) filled with the insurer details
+  // entered so far. The tab is opened synchronously so popup blockers allow it, then
+  // pointed at the PDF once the API has rendered it.
+  const handleServiceContractClick = async (event) => {
+    event.preventDefault();
+    const contractWindow = window.open('', '_blank');
+
+    try {
+      const response = await api.post('/api/v1/service-contracts/preview', {
+        full_name: insurerData.full_name,
+        id_number: insurerData.id_number,
+        insurer_settlement_id: insurerData.insurer_settlement_id,
+        permanent_address: insurerData.permanent_address,
+        phone: insurerData.phone,
+        email: insurerData.email,
+      }, { responseType: 'blob' });
+
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      if (contractWindow) {
+        contractWindow.location.href = url;
+      } else {
+        window.location.assign(url);
+      }
+    } catch (err) {
+      console.error('Error generating the service contract:', err);
+      if (contractWindow) {
+        contractWindow.close();
+      }
+      setError('Грешка при генериране на договора за възлагане. Моля, опитайте отново.');
+    }
+  };
+
   const handleTermsChange = (event) => {
     setTermsAccepted(event.target.checked);
     if (event.target.checked && error) {
@@ -668,6 +700,14 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
                     <span className="underline">{doc.title}</span>
                   </a>
                 ))}
+                <a
+                  href="#"
+                  onClick={handleServiceContractClick}
+                  className="flex items-center py-3 sm:py-2 text-primary hover:text-primary-dark transition-colors duration-150 text-sm sm:text-base break-words"
+                >
+                  <CheckIcon className="text-primary mr-3 flex-shrink-0 h-6 w-6 sm:h-5 sm:w-5" />
+                  <span className="underline">Договор за възлагане</span>
+                </a>
               </div>
             </div>
           </div>
