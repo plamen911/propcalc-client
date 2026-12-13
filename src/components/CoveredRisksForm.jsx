@@ -12,7 +12,13 @@ import ErrorIcon from './ui/ErrorIcon.jsx';
 import api from '../services/api';
 import CalcStatisticsService from '../services/calc-statistics';
 import {formatCurrency, formatDescription} from '../utils/formatters.jsx';
-import {getSolarClauseId, isClauseWithCheckbox, isSolarByEstateTypeApplicable} from "../utils/helpers.js";
+import {
+    getFloodClauseId,
+    getRealEstateFireClauseId,
+    getSolarClauseId,
+    isClauseWithCheckbox,
+    isSolarByEstateTypeApplicable
+} from "../utils/helpers.js";
 
 const CoveredRisksForm = ({
                               formData,
@@ -401,14 +407,30 @@ const CoveredRisksForm = ({
         }
 
         // For slider values, we get a number directly
-        const stringValue = value.toString();
+        let stringValue = value.toString();
 
         // Update the value for the current clause
         setCustomClauseAmounts(prev => {
+            const realEstateClauseId = getRealEstateFireClauseId();
+            const floodClauseId = getFloodClauseId();
+
+            // The flood insured sum must not exceed the real estate fire insured sum
+            if (clauseId === floodClauseId) {
+                const realEstateValue = parseFloat(prev[realEstateClauseId]) || 0;
+                if (parseFloat(stringValue) > realEstateValue) {
+                    stringValue = realEstateValue.toString();
+                }
+            }
+
             const updatedAmounts = {
                 ...prev,
                 [clauseId]: stringValue
             };
+
+            // Lowering the real estate fire sum below the flood sum pulls the flood sum down with it
+            if (clauseId === realEstateClauseId && parseFloat(prev[floodClauseId]) > parseFloat(stringValue)) {
+                updatedAmounts[floodClauseId] = stringValue;
+            }
 
             // If-clause 1, 2 or 3 was changed and the clause 6 checkbox is checked, update clause 6 value
             if ((clauseId === 1 || clauseId === 2 || clauseId === getSolarClauseId()) && clauseCheckboxes[6]) {
@@ -502,6 +524,13 @@ const CoveredRisksForm = ({
         if (!clause1Value || clause1Value === '' || clause1Value === '0' || isNaN(clause1ValueNum) || clause1ValueNum < clause1Min || clause1ValueNum > clause1Max) {
             setValidationError(`Клауза "Пожар и щети - Недвижимо имущество" е задължителна и стойността трябва да бъде между ${clause1Min.toLocaleString()} и ${clause1Max.toLocaleString()} ${currencySymbol}`);
             return; // Don't proceed if validation fails
+        }
+
+        // Наводнение: За обекти до 500 метра от воден басейн <= Пожар и щети - Недвижимо имущество
+        const floodValueNum = parseFloat(customClauseAmounts[getFloodClauseId()]);
+        if (!isNaN(floodValueNum) && floodValueNum > clause1ValueNum) {
+            setValidationError(`Застрахователната сума по клауза "Наводнение: За обекти до 500 метра от воден басейн" не може да надвишава тази по клауза "Пожар и щети - Недвижимо имущество" (${clause1ValueNum.toLocaleString()} ${currencySymbol})`);
+            return;
         }
 
         // Пожари и щети на имущество - Соларни инсталации
