@@ -13,7 +13,7 @@ import api from '../services/api';
 import CalcStatisticsService from '../services/calc-statistics';
 import {formatCurrency, formatDescription} from '../utils/formatters.jsx';
 import {
-    getFloodClauseId,
+    getFloodClauseIds,
     getRealEstateFireClauseId,
     getSolarClauseId,
     isClauseWithCheckbox,
@@ -412,10 +412,9 @@ const CoveredRisksForm = ({
         // Update the value for the current clause
         setCustomClauseAmounts(prev => {
             const realEstateClauseId = getRealEstateFireClauseId();
-            const floodClauseId = getFloodClauseId();
 
-            // The flood insured sum must not exceed the real estate fire insured sum
-            if (clauseId === floodClauseId) {
+            // A flood insured sum must not exceed the real estate fire insured sum
+            if (getFloodClauseIds().includes(clauseId)) {
                 const realEstateValue = parseFloat(prev[realEstateClauseId]) || 0;
                 if (parseFloat(stringValue) > realEstateValue) {
                     stringValue = realEstateValue.toString();
@@ -427,9 +426,13 @@ const CoveredRisksForm = ({
                 [clauseId]: stringValue
             };
 
-            // Lowering the real estate fire sum below the flood sum pulls the flood sum down with it
-            if (clauseId === realEstateClauseId && parseFloat(prev[floodClauseId]) > parseFloat(stringValue)) {
-                updatedAmounts[floodClauseId] = stringValue;
+            // Lowering the real estate fire sum below a flood sum pulls that flood sum down with it
+            if (clauseId === realEstateClauseId) {
+                getFloodClauseIds().forEach(floodClauseId => {
+                    if (parseFloat(prev[floodClauseId]) > parseFloat(stringValue)) {
+                        updatedAmounts[floodClauseId] = stringValue;
+                    }
+                });
             }
 
             // If-clause 1, 2 or 3 was changed and the clause 6 checkbox is checked, update clause 6 value
@@ -526,10 +529,14 @@ const CoveredRisksForm = ({
             return; // Don't proceed if validation fails
         }
 
-        // Наводнение: За обекти до 500 метра от воден басейн <= Пожар и щети - Недвижимо имущество
-        const floodValueNum = parseFloat(customClauseAmounts[getFloodClauseId()]);
-        if (!isNaN(floodValueNum) && floodValueNum > clause1ValueNum) {
-            setValidationError(`Застрахователната сума по клауза "Наводнение: За обекти до 500 метра от воден басейн" не може да надвишава тази по клауза "Пожар и щети - Недвижимо имущество" (${clause1ValueNum.toLocaleString()} ${currencySymbol})`);
+        // Наводнение (до/над 500 м) <= Пожар и щети - Недвижимо имущество
+        const floodClauseOverCap = getFloodClauseIds().find(floodClauseId => {
+            const floodValueNum = parseFloat(customClauseAmounts[floodClauseId]);
+            return !isNaN(floodValueNum) && floodValueNum > clause1ValueNum;
+        });
+        if (floodClauseOverCap !== undefined) {
+            const floodClauseName = allClauses.find(c => c.id === floodClauseOverCap)?.name || 'Наводнение';
+            setValidationError(`Застрахователната сума по клауза "${floodClauseName}" не може да надвишава тази по клауза "Пожар и щети - Недвижимо имущество" (${clause1ValueNum.toLocaleString()} ${currencySymbol})`);
             return;
         }
 
