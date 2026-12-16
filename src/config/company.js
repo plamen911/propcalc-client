@@ -9,6 +9,7 @@
 
 // Brand / tagline shown next to the logo.
 export const our_broker_name = 'ЗАСТРАХОВАЙТЕ С ДАЙКЕ';
+export const our_brand_logo = 'https://daike.eu/c/assets/logo.jpg';
 
 // Legal entity / data controller. Used in the logo alt text, the
 // order-confirmation message and the personal-data consent declaration.

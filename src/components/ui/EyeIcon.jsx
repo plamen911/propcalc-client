@@ -1,76 +1,9 @@
-import React from 'react';
 import './EyeIcon.css';
 
-/**
- * EyeIcon component displays an eye icon that is mobile and touch friendly
- * 
- * @param {Object} props - Component props
- * @param {string} [props.className] - Optional className for styling
- * @param {Function} [props.onClick] - Optional onClick handler
- * @returns {JSX.Element} Eye icon component
- * 
- * @example
- * // Basic usage
- * import EyeIcon from '../components/ui/EyeIcon';
- * 
- * function MyComponent() {
- *   return <EyeIcon />;
- * }
- * 
- * @example
- * // With custom styling
- * import EyeIcon from '../components/ui/EyeIcon';
- * 
- * function MyComponent() {
- *   return <EyeIcon className="h-8 w-8 text-blue-500" />;
- * }
- * 
- * @example
- * // With click handler
- * import EyeIcon from '../components/ui/EyeIcon';
- * 
- * function MyComponent() {
- *   const handleClick = () => {
- *     console.log('Icon clicked');
- *   };
- *   
- *   return <EyeIcon onClick={handleClick} />;
- * }
- */
-const EyeIcon = ({ className, onClick }) => {
-  // Handle click and touch events
-  const handleInteraction = (e) => {
-    if (onClick) {
-      // For touch events, prevent default to avoid any browser-specific behaviors
-      if (e.type === 'touchstart') {
-        e.preventDefault();
-      }
-      onClick(e);
-    }
-  };
-
-  // Default styles for touch-friendly target size
-  const touchFriendlyStyles = {
-    minWidth: '44px',
-    minHeight: '44px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    touchAction: 'manipulation', // Better touch handling
-    cursor: 'pointer'
-  };
-
-  return (
-    <div 
-      style={onClick ? touchFriendlyStyles : undefined}
-      onClick={onClick ? handleInteraction : undefined}
-      onTouchStart={onClick ? handleInteraction : undefined}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      aria-label={onClick ? "View details" : undefined}
-      className={onClick ? "touch-target" : undefined}
-    >
-      <svg 
+const EyeIcon = ({ className, onClick, label = 'Виж описанието на клаузата' }) => {
+  const icon = (
+      <svg
+        aria-hidden="true"
         className={className || "h-6 w-6"} 
         xmlns="http://www.w3.org/2000/svg" 
         xmlnsXlink="http://www.w3.org/1999/xlink" 
@@ -126,7 +59,20 @@ const EyeIcon = ({ className, onClick }) => {
           />
         </g>
       </svg>
-    </div>
+  );
+
+  if (!onClick) return icon;
+
+  return (
+    <button
+      type="button"
+      className="touch-target flex min-h-11 min-w-11 shrink-0 items-center justify-center touch-manipulation"
+      aria-label={label}
+      aria-haspopup="dialog"
+      onClick={onClick}
+    >
+      {icon}
+    </button>
   );
 };
 

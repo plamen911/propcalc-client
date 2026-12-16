@@ -1,7 +1,6 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Slider, Typography} from "@mui/material";
+import React, {useEffect, useRef, useState} from 'react';
+import {Typography} from "@mui/material";
 import {CheckCircle} from '@mui/icons-material';
-import {debounce} from 'lodash';
 import BackButton from './ui/BackButton.jsx';
 import ProceedButton from './ui/ProceedButton.jsx';
 import LoadingSpinner from './ui/LoadingSpinner.jsx';
@@ -19,6 +18,148 @@ import {
     isClauseWithCheckbox,
     isSolarByEstateTypeApplicable
 } from "../utils/helpers.js";
+
+const floodClauseIds = getFloodClauseIds();
+const defaultClauseMaximums = {
+    1: 2000000, 2: 100000, [getSolarClauseId()]: 15000, 4: 2000000, 5: 2000000,
+    7: 20000, 8: 50000, 9: 15000, 10: 50000, 11: 15000, 12: 2000000, 13: 50000, 15: 500
+};
+
+// A flood insured sum must not exceed the real estate fire insured sum; the API rejects it too
+const getClauseMaximum = (id, config, amounts) => {
+    const maximum = config[id]?.max ?? defaultClauseMaximums[id] ?? 150;
+    return floodClauseIds.includes(id) ? Math.min(maximum, Number(amounts[getRealEstateFireClauseId()]) || 0) : maximum;
+};
+
+const capFloodAmounts = (amounts, config) => {
+    let updated = amounts;
+    for (const id of floodClauseIds) {
+        const maximum = getClauseMaximum(id, config, amounts);
+        if (Number(amounts[id]) > maximum) {
+            updated = {...updated, [id]: String(maximum)};
+        }
+    }
+    return updated;
+};
+
+const defaultClauseSteps = {
+    1: 10000, 2: 5000, [getSolarClauseId()]: 1000, 7: 1000, 8: 1000, 9: 1000,
+    10: 1000, 11: 1000, 12: 10000, 13: 1000, 15: 50
+};
+const amountFormatter = new Intl.NumberFormat('bg-BG');
+
+const dragThreshold = 10;
+
+const ClauseAmountControl = ({name, value, minimum, maximum, step, currencySymbol, onChange}) => {
+    const [dragAmount, setDragAmount] = useState(null);
+    const gesture = useRef(null);
+    const rail = useRef(null);
+    const shownAmount = dragAmount ?? value;
+    const clamp = amount => Math.max(minimum, Math.min(maximum, amount));
+    const progress = maximum > minimum
+        ? 100 * (clamp(shownAmount) - minimum) / (maximum - minimum)
+        : 0;
+
+    const startDrag = event => {
+        if (event.button !== 0 || !event.isPrimary || maximum <= minimum) return;
+        const width = rail.current.getBoundingClientRect().width;
+        if (!width) return;
+
+        gesture.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            width,
+            offset: null,
+            amount: value
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+    };
+
+    const moveDrag = event => {
+        const drag = gesture.current;
+        if (drag?.pointerId !== event.pointerId) return;
+
+        const dx = event.clientX - drag.startX;
+        if (drag.offset === null) {
+            const dy = Math.abs(event.clientY - drag.startY);
+            if (dy >= dragThreshold && dy >= Math.abs(dx)) {
+                gesture.current = null;
+                return;
+            }
+            if (Math.abs(dx) < dragThreshold || Math.abs(dx) <= dy) return;
+            drag.offset = Math.sign(dx) * dragThreshold;
+        }
+
+        const change = (dx - drag.offset) * (maximum - minimum) / drag.width;
+        drag.amount = clamp(value + Math.round(change / step) * step);
+        setDragAmount(drag.amount);
+    };
+
+    const finishDrag = (event, commit) => {
+        const drag = gesture.current;
+        if (drag?.pointerId !== event.pointerId) return;
+        gesture.current = null;
+        setDragAmount(null);
+        if (commit && drag.amount !== value) onChange(clamp(drag.amount));
+    };
+
+    const changeWithKeyboard = event => {
+        const amounts = {
+            ArrowLeft: value - step,
+            ArrowDown: value - step,
+            ArrowRight: value + step,
+            ArrowUp: value + step,
+            Home: minimum,
+            End: maximum
+        };
+        if (!Object.hasOwn(amounts, event.key)) return;
+        event.preventDefault();
+        const amount = clamp(amounts[event.key]);
+        if (amount !== value) onChange(amount);
+    };
+
+    const adjustmentClass = 'grid place-items-center shrink-0 w-10 h-10 sm:w-7 sm:h-7 rounded-full bg-gray-200 text-gray-700 font-bold text-lg hover:bg-gray-300 focus-visible:outline focus-visible:outline-primary touch-manipulation';
+
+    return (
+        <div>
+            <div className="flex justify-between text-[0.7rem] text-gray-600">
+                <span>{amountFormatter.format(minimum)}</span>
+                <span>{amountFormatter.format(maximum)}</span>
+            </div>
+            <div className="flex items-center gap-3">
+                <button type="button" className={adjustmentClass}
+                        aria-label={`Намали сумата за „${name}“`}
+                        aria-disabled={value <= minimum}
+                        onClick={() => value > minimum && onChange(clamp(value - step))}>−</button>
+                <div ref={rail} className="relative mx-1 flex-1 rounded-full bg-blue-200 h-[3px]">
+                    <div className="absolute inset-y-0 left-0 rounded-full bg-blue-600" style={{width: `${progress}%`}} />
+                    <div role="slider" tabIndex={maximum > minimum ? 0 : -1}
+                         aria-label={`Застрахователна сума за „${name}“`}
+                         aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={clamp(shownAmount)}
+                         aria-valuetext={`${amountFormatter.format(shownAmount)} ${currencySymbol}`}
+                         aria-disabled={maximum <= minimum}
+                         className="absolute top-1/2 grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 select-none place-items-center rounded-full cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-primary [touch-action:pan-y_pinch-zoom] sm:h-7 sm:w-7"
+                         style={{left: `${progress}%`}}
+                         onPointerDown={startDrag} onPointerMove={moveDrag}
+                         onPointerUp={event => finishDrag(event, true)}
+                         onPointerCancel={event => finishDrag(event, false)}
+                         onLostPointerCapture={event => finishDrag(event, false)}
+                         onKeyDown={changeWithKeyboard}>
+                        <span className="pointer-events-none h-3.5 w-3.5 rounded-full bg-blue-600" />
+                    </div>
+                </div>
+                <button type="button" className={adjustmentClass}
+                        aria-label={`Увеличи сумата за „${name}“`}
+                        aria-disabled={value >= maximum}
+                        onClick={() => value < maximum && onChange(clamp(value + step))}>+</button>
+            </div>
+            <p className="text-center text-base font-semibold leading-tight text-primary">
+                {amountFormatter.format(shownAmount)} {currencySymbol}
+            </p>
+        </div>
+    );
+};
 
 const CoveredRisksForm = ({
                               formData,
@@ -44,7 +185,6 @@ const CoveredRisksForm = ({
                               setPromoCodeError,
                               promoDiscount,
                               setPromoDiscount,
-                              setPromoDiscountedAmount,
                               validatingPromo,
                               setValidatingPromo,
                               setPromoCodeId
@@ -54,16 +194,12 @@ const CoveredRisksForm = ({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
 
-    // State for expanded accordion items (value is write-only; only the setter is used)
-    const [, setExpandedItems] = useState({});
-    const [isCustomPackageExpanded, setIsCustomPackageExpanded] = useState(false);
+    const [isCustomPackageExpanded, setIsCustomPackageExpanded] = useState(lastOpenedAccordion === 'custom');
     const [validationError, setValidationError] = useState('');
 
     // State for all unique clauses
     const [allClauses, setAllClauses] = useState([]);
 
-    // State for the promotional code success message (value is write-only; only the setter is used)
-    const [, setShowPromoSuccess] = useState(false);
 
     // State for clause configuration values (min, max, step)
     const [clauseConfig, setClauseConfig] = useState({});
@@ -80,127 +216,81 @@ const CoveredRisksForm = ({
         }
     });
 
-    // Keep the latest lastOpenedAccordion in a ref so the data-fetch effect below
-    // can restore the open accordion without listing it as a dependency (which
-    // would re-trigger the fetch every time the user opens/closes an accordion).
-    const lastOpenedAccordionRef = useRef(lastOpenedAccordion);
-    useEffect(() => {
-        lastOpenedAccordionRef.current = lastOpenedAccordion;
-    }, [lastOpenedAccordion]);
+    const [quotedAmounts, setQuotedAmounts] = useState(null);
+    const [quoteError, setQuoteError] = useState('');
+    const [quoteRetry, setQuoteRetry] = useState(0);
+    const {settlement_id, distance_to_water_id, area_sq_meters} = formData;
+    const quoteReady = quotedAmounts === customClauseAmounts && !quoteError;
+    const customPrice = quoteReady
+        ? CalcStatisticsService.forTariff(customPackageStatistics, promoCodeValid ? promoDiscount : 0)
+        : null;
 
     useEffect(() => {
-        // Only fetch if both settlement_id and distance_to_water_id are available
-        if (!formData.settlement_id || !formData.distance_to_water_id) {
+        if (!settlement_id || !distance_to_water_id) {
             setLoading(false);
             return;
         }
 
-        const fetchData = async () => {
-            try {
-                // Fetch tariff presets
-                const tariffResponse = await api.get('/api/v1/insurance-policies/admin/tariff-presets', {
-                    params: {
-                        settlement_id: formData.settlement_id,
-                        distance_to_water_id: formData.distance_to_water_id,
-                        area_sq_meters: formData.area_sq_meters
+        const controller = new AbortController();
+        const {signal} = controller;
+        setLoading(true);
+        setError(null);
+
+        Promise.all([
+            api.get('/api/v1/insurance-policies/admin/tariff-presets', {
+                params: {settlement_id, distance_to_water_id, area_sq_meters}, signal
+            }),
+            api.get('/api/v1/form-data/clause-config', {signal})
+        ]).then(([tariffs, configuration]) => {
+            if (signal.aborted) return;
+            const presets = Array.isArray(tariffs.data) ? tariffs.data : [];
+            const activePresets = presets.filter(preset => preset.active);
+            const clauses = new Map();
+            activePresets.forEach(preset => preset.tariff_preset_clauses.forEach(({insurance_clause}) => {
+                if (!clauses.has(insurance_clause.id)) clauses.set(insurance_clause.id, insurance_clause);
+            }));
+            const sortedClauses = [...clauses.values()].sort((a, b) =>
+                a.position !== undefined && b.position !== undefined ? a.position - b.position : a.id - b.id
+            );
+
+            setTariffPresets(presets);
+            setClauseConfig(configuration.data);
+            setAllClauses(sortedClauses);
+            setSelectedRisks(previous => Object.keys(previous).length ? previous :
+                Object.fromEntries(activePresets.map(({id}) => [id, false])));
+            setCustomClauseAmounts(previous => {
+                if (Object.keys(previous).length) {
+                    const amounts = {...previous};
+                    for (const id of floodClauseIds) {
+                        if (!clauses.has(id)) delete amounts[id];
                     }
-                });
-
-                // Fetch clause configuration values
-                const clauseConfigResponse = await api.get('/api/v1/form-data/clause-config');
-
-                // Set the clause configuration state
-                setClauseConfig(clauseConfigResponse.data);
-
-                const data = Array.isArray(tariffResponse.data) ? tariffResponse.data : [];
-                setTariffPresets(data);
-
-                // Use lastOpenedAccordion if available, otherwise all items will be collapsed by default
-                const lastOpened = lastOpenedAccordionRef.current;
-                if (lastOpened) {
-                    if (lastOpened === 'custom') {
-                        setIsCustomPackageExpanded(true);
-                    } else {
-                        setExpandedItems({[lastOpened]: true});
-                    }
+                    return capFloodAmounts(amounts, configuration.data);
                 }
+                return Object.fromEntries(sortedClauses.map(({id}) => {
+                    const config = configuration.data[id];
+                    if (id === 1) return [id, String(area_sq_meters * 1000 || config?.min || 100000)];
+                    if (isClauseWithCheckbox(id)) return [id, config?.tariff_amount || 0];
+                    return [id, String(config?.min || 0)];
+                }));
+            });
+        }).catch(() => {
+            if (!signal.aborted) setError('Не успяхме да заредим пакетите.');
+        }).finally(() => {
+            if (!signal.aborted) setLoading(false);
+        });
 
-                // Initialize selected risks only if they're empty
-                if (Object.keys(selectedRisks).length === 0) {
-                    const initialSelectedRisks = {};
-                    data.filter(preset => preset.active).forEach(preset => {
-                        initialSelectedRisks[preset.id] = false;
-                    });
-                    setSelectedRisks(initialSelectedRisks);
-                }
-
-                // Extract all unique clauses from all presets (active only)
-                const uniqueClauses = [];
-                const clauseMap = {};
-
-                data.filter(preset => preset.active).forEach(preset => {
-                    preset.tariff_preset_clauses.forEach(clause => {
-                        if (!clauseMap[clause.insurance_clause.id]) {
-                            clauseMap[clause.insurance_clause.id] = true;
-                            uniqueClauses.push(clause.insurance_clause);
-                        }
-                    });
-                });
-
-                // Sort clauses by their position or id
-                uniqueClauses.sort((a, b) => {
-                    if (a.position !== undefined && b.position !== undefined) {
-                        return a.position - b.position;
-                    }
-                    return a.id - b.id;
-                });
-
-                setAllClauses(uniqueClauses);
-
-                // Initialize custom clause amounts only if they're empty
-                if (Object.keys(customClauseAmounts).length === 0) {
-                    const initialCustomAmounts = {};
-                    uniqueClauses.forEach(clause => {
-                        // Set default values to min values for each clause
-                        if (clause.id === 1) {
-                            // Use configuration value if available, otherwise fallback to hardcoded value
-                            const minValue = (formData.area_sq_meters * 1000) || clauseConfigResponse.data[clause.id]?.min || 100000;
-                            initialCustomAmounts[clause.id] = minValue.toString();
-                        } else if (isClauseWithCheckbox(clause.id)) {
-                            initialCustomAmounts[clause.id] = clauseConfigResponse.data[clause.id]?.tariff_amount || 0; // Special clauses with checkboxes
-                        } else {
-                            // Use configuration value if available, otherwise fallback to 0
-                            const minValue = clauseConfigResponse.data[clause.id]?.min || 0;
-                            initialCustomAmounts[clause.id] = minValue.toString();
-                        }
-                    });
-
-                    console.log('initialCustomAmounts: ', initialCustomAmounts);
-
-                    setCustomClauseAmounts(initialCustomAmounts);
-                }
-
-                setLoading(false);
-            } catch (err) {
-                console.error('Error fetching data:', err);
-                setError('Failed to load data');
-                setLoading(false);
-            }
-        };
-
-        fetchData();
-    }, [formData, customClauseAmounts, setCustomClauseAmounts, selectedRisks, setSelectedRisks]);
+        return () => controller.abort();
+    }, [settlement_id, distance_to_water_id, area_sq_meters, setSelectedRisks, setCustomClauseAmounts]);
 
     const toggleCustomPackage = () => {
-        const newExpandedState = !isCustomPackageExpanded;
-        setIsCustomPackageExpanded(newExpandedState);
-        // Close all other accordions when opening custom package
-        if (newExpandedState) {
-            setExpandedItems({});
-            setLastOpenedAccordion('custom');
-        } else {
-            setLastOpenedAccordion(null);
-        }
+        const expanded = !isCustomPackageExpanded;
+        setIsCustomPackageExpanded(expanded);
+        setLastOpenedAccordion(expanded ? 'custom' : null);
+        window.requestAnimationFrame(() => {
+            const heading = document.getElementById('package-choice-heading');
+            heading?.focus({preventScroll: true});
+            heading?.scrollIntoView({block: 'start'});
+        });
     };
 
     const handleRiskChange = (presetId) => {
@@ -230,48 +320,45 @@ const CoveredRisksForm = ({
     };
 
 
-    // Debounced calculation of custom package statistics. Built with useMemo so the
-    // debounced instance is stable across renders and only rebuilt when its inputs
-    // change. The API call is inlined here (rather than calling a separately-defined
-    // function) so ESLint can statically verify the dependency list.
-    const debouncedCalculate = useMemo(
-        () => debounce(async () => {
-            // Only call API if a custom package is expanded
-            if (!isCustomPackageExpanded) {
-                return;
-            }
-
-            // Prepare data for API call
-            const data = {
-                custom_clause_amounts: customClauseAmounts,
-                settlement_id: formData.settlement_id,
-                distance_to_water_id: formData.distance_to_water_id
-            };
-
+    useEffect(() => {
+        if (loading || !isCustomPackageExpanded || !customClauseAmounts[1]) return;
+        const controller = new AbortController();
+        setQuoteError('');
+        const timer = window.setTimeout(async () => {
             try {
-                const response = await api.post('/api/v1/form-data/custom-package-statistics', data);
-                setCustomPackageStatistics(response.data);
-            } catch (err) {
-                console.error('Error calculating custom package statistics:', err);
+                const response = await api.post('/api/v1/form-data/custom-package-statistics', {
+                    custom_clause_amounts: customClauseAmounts, settlement_id, distance_to_water_id
+                }, {signal: controller.signal});
+                if (controller.signal.aborted) return;
+                const { statistics, discount_percent, tax_percent } = response.data;
+                const amounts = [statistics?.total_premium, statistics?.discounted_premium,
+                    statistics?.tax_amount, statistics?.total_amount, discount_percent, tax_percent];
+                if (amounts.some(value => value == null || value === '' || !Number.isFinite(Number(value)))) {
+                    throw new Error('Invalid original premium');
+                }
+                setCustomPackageStatistics({ ...response.data, pricingSource: 'original-custom' });
+                setQuotedAmounts(customClauseAmounts);
+            } catch {
+                if (!controller.signal.aborted) setQuoteError('Не успяхме да изчислим цената.');
             }
-        }, 500),
-        [customClauseAmounts, formData.settlement_id, formData.distance_to_water_id, isCustomPackageExpanded]
-    );
+        }, 500);
+
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [loading, isCustomPackageExpanded, customClauseAmounts, settlement_id, distance_to_water_id, quoteRetry]);
 
     // Handle promotional code input change
     const handlePromoCodeChange = (e) => {
         setPromoCode(e.target.value);
         // Reset validation state when the code changes
-        if (promoCodeValid) {
-            setPromoCodeValid(false);
-            setPromoDiscount(null);
-            setPromoDiscountedAmount(null);
-        }
+        setPromoCodeValid(false);
+        setPromoDiscount(null);
+        setPromoCodeId(null);
         if (promoCodeError) {
             setPromoCodeError('');
         }
-        // Hide the success message when the code changes
-        setShowPromoSuccess(false);
     };
 
     // Validate promotional code
@@ -285,89 +372,25 @@ const CoveredRisksForm = ({
         setPromoCodeError('');
 
         try {
-            const response = await api.post('/api/v1/promotional-codes/validate', {code: promoCode});
+            const response = await api.post('/api/v1/promotional-codes/validate', {code: promoCode.trim()});
 
             if (response.data.valid) {
                 setPromoCodeValid(true);
                 setPromoDiscount(response.data.discountPercentage);
                 setPromoCodeId(response.data.id);
-                setShowPromoSuccess(true);
 
-                // Update tariff presets with the promotional discount
-                if (tariffPresets.length > 0) {
-                    const updatedTariffPresets = tariffPresets.map(preset => {
-                        if (preset.statistics && preset.statistics.total_premium) {
-                            // Get the original premium
-                            const originalPremium = preset.statistics.total_premium;
-                            // Calculate promo discount amount based on the original premium
-                            const promoDiscountAmount = Math.round((originalPremium * (response.data.discountPercentage / 100)) * 100) / 100;
-                            // Calculate premium after both discounts
-                            const premiumAfterBothDiscounts = preset.statistics.discounted_premium - promoDiscountAmount;
-                            // Calculate tax on the premium after both discounts
-                            const taxAmount = Math.round((premiumAfterBothDiscounts * (preset.tax_percent / 100)) * 100) / 100;
-                            // Calculate total amount (premium after both discounts + tax)
-                            const totalAmount = premiumAfterBothDiscounts + taxAmount;
-
-                            // Create a new statistics object with updated values
-                            const updatedStatistics = {
-                                ...preset.statistics,
-                                discounted_premium: premiumAfterBothDiscounts,
-                                tax_amount: taxAmount,
-                                total_amount: totalAmount
-                            };
-
-                            // Return updated preset
-                            return {
-                                ...preset,
-                                statistics: updatedStatistics
-                            };
-                        }
-                        return preset;
-                    });
-
-                    setTariffPresets(updatedTariffPresets);
-                }
-
-                // Also update custom package statistics if available
-                if (customPackageStatistics.statistics && customPackageStatistics.statistics.total_premium) {
-                    const originalPremium = customPackageStatistics.statistics.total_premium;
-                    const promoDiscountAmount = Math.round((originalPremium * (response.data.discountPercentage / 100)) * 100) / 100;
-                    const premiumAfterBothDiscounts = customPackageStatistics.statistics.discounted_premium - promoDiscountAmount;
-                    const taxAmount = Math.round((premiumAfterBothDiscounts * (customPackageStatistics.tax_percent / 100)) * 100) / 100;
-                    const totalAmount = premiumAfterBothDiscounts + taxAmount;
-
-                    setCustomPackageStatistics(prev => ({
-                        ...prev,
-                        statistics: {
-                            ...prev.statistics,
-                            discounted_premium: premiumAfterBothDiscounts,
-                            tax_amount: taxAmount,
-                            total_amount: totalAmount
-                        }
-                    }));
-                }
             } else {
                 setPromoCodeValid(false);
                 setPromoCodeError(response.data.message || 'Невалиден промоционален код');
             }
         } catch (error) {
             console.error('Error validating promotional code:', error);
-            setPromoCodeError('Грешка при валидиране на кода. Моля, опитайте отново.');
+            setPromoCodeError(error.response?.data?.message || 'Грешка при валидиране на кода. Моля, опитайте отново.');
             setPromoCodeValid(false);
         } finally {
             setValidatingPromo(false);
         }
     };
-
-    // Call API when custom clause amounts change
-    useEffect(() => {
-        debouncedCalculate();
-
-        // Cleanup function
-        return () => {
-            debouncedCalculate.cancel();
-        };
-    }, [debouncedCalculate]);
 
     const calcEarthquakeAmount = (clause1Value, clause2Value, clause3Value) => {
         if (typeof clause1Value === 'undefined' || isNaN(clause1Value)) {
@@ -400,40 +423,18 @@ const CoveredRisksForm = ({
                     };
                 });
 
-                // Call the debounced function directly to ensure immediate update
-                debouncedCalculate();
             }
             return;
         }
 
-        // For slider values, we get a number directly
-        let stringValue = value.toString();
+        const stringValue = value.toString();
 
         // Update the value for the current clause
         setCustomClauseAmounts(prev => {
-            const realEstateClauseId = getRealEstateFireClauseId();
-
-            // A flood insured sum must not exceed the real estate fire insured sum
-            if (getFloodClauseIds().includes(clauseId)) {
-                const realEstateValue = parseFloat(prev[realEstateClauseId]) || 0;
-                if (parseFloat(stringValue) > realEstateValue) {
-                    stringValue = realEstateValue.toString();
-                }
-            }
-
             const updatedAmounts = {
                 ...prev,
                 [clauseId]: stringValue
             };
-
-            // Lowering the real estate fire sum below a flood sum pulls that flood sum down with it
-            if (clauseId === realEstateClauseId) {
-                getFloodClauseIds().forEach(floodClauseId => {
-                    if (parseFloat(prev[floodClauseId]) > parseFloat(stringValue)) {
-                        updatedAmounts[floodClauseId] = stringValue;
-                    }
-                });
-            }
 
             // If-clause 1, 2 or 3 was changed and the clause 6 checkbox is checked, update clause 6 value
             if ((clauseId === 1 || clauseId === 2 || clauseId === getSolarClauseId()) && clauseCheckboxes[6]) {
@@ -443,11 +444,9 @@ const CoveredRisksForm = ({
                 updatedAmounts[6] = calcEarthquakeAmount(clause1Value, clause2Value, clause3Value).toString();
             }
 
-            return updatedAmounts;
+            return capFloodAmounts(updatedAmounts, clauseConfig);
         });
 
-        // Call the debounced function directly to ensure immediate update
-        debouncedCalculate();
     };
 
     const handleClauseCheckboxChange = (clauseId) => {
@@ -488,7 +487,7 @@ const CoveredRisksForm = ({
 
             setCustomClauseAmounts(prev => ({
                 ...prev,
-                [clauseId]: newCheckedState ? window.initialFormData.tariff_amount_coverages[clauseId].tariff_amount_coverage : '',
+                [clauseId]: newCheckedState ? window.initialFormData.tariff_amount_coverages[clauseId]?.tariff_amount_coverage ?? '' : '',
             }));
         } else {
             // For checkboxes 14 and 16, update both to the same state
@@ -517,6 +516,7 @@ const CoveredRisksForm = ({
     };
 
     const handleCustomPackageSelect = () => {
+        if (!quoteReady || validatingPromo) return;
         // Validate the required clause and that at least one field is filled in
         // Check if-clause id = 1 has a valid value between min and max
         const clause1Value = customClauseAmounts[1];
@@ -530,12 +530,9 @@ const CoveredRisksForm = ({
         }
 
         // Наводнение (до/над 500 м) <= Пожар и щети - Недвижимо имущество
-        const floodClauseOverCap = getFloodClauseIds().find(floodClauseId => {
-            const floodValueNum = parseFloat(customClauseAmounts[floodClauseId]);
-            return !isNaN(floodValueNum) && floodValueNum > clause1ValueNum;
-        });
+        const floodClauseOverCap = floodClauseIds.find(id => parseFloat(customClauseAmounts[id]) > clause1ValueNum);
         if (floodClauseOverCap !== undefined) {
-            const floodClauseName = allClauses.find(c => c.id === floodClauseOverCap)?.name || 'Наводнение';
+            const floodClauseName = allClauses.find(clause => clause.id === floodClauseOverCap)?.name || 'Наводнение';
             setValidationError(`Застрахователната сума по клауза "${floodClauseName}" не може да надвишава тази по клауза "Пожар и щети - Недвижимо имущество" (${clause1ValueNum.toLocaleString()} ${currencySymbol})`);
             return;
         }
@@ -720,6 +717,7 @@ const CoveredRisksForm = ({
         // Set the selected tariff for the custom package
         setSelectedTariff({
             name: 'Пакет по избор',
+            pricingSource: customPackageStatistics.pricingSource,
             statistics: customPackageStatistics.statistics,
             discount_percent: customPackageStatistics.discount_percent,
             tax_percent: customPackageStatistics.tax_percent,
@@ -727,11 +725,6 @@ const CoveredRisksForm = ({
         });
 
         // Go directly to the next step without changing the button state
-        nextStep();
-    };
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
         nextStep();
     };
 
@@ -758,161 +751,86 @@ const CoveredRisksForm = ({
     }
 
     return (
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={event => event.preventDefault()} className="space-y-6">
             <Typography variant="h5" gutterBottom color="white" sx={{fontWeight: 'medium', mb: 3}}>
                 Покрити рискове
             </Typography>
-            {/* Promotional Code Section */}
-            <div>
-                <label htmlFor="promotional_code"
-                       className="block text-sm sm:text-base font-medium text-white mb-1 sm:mb-2">
-                    Имате промоционален код?
-                </label>
-                <div className="mt-1 relative rounded-md shadow-sm">
-                    <div className="flex flex-col sm:flex-row gap-2">
-                        <div className="flex-grow relative">
-                            <div className="relative w-full">
-                                <input
-                                    type="text"
-                                    value={promoCode}
-                                    onChange={handlePromoCodeChange}
-                                    placeholder="Въведете промоционален код"
-                                    className={`w-full p-2 rounded-md border ${promoCodeError ? 'border-red-500' : 'border-gray-300'} focus:outline-none focus:ring-primary focus:border-primary text-black`}
-                                    disabled={promoCodeValid || validatingPromo}
-                                />
-                                {promoCodeError && (
-                                    <ErrorIcon/>
-                                )}
-                            </div>
-                            {promoCodeError &&
-                                <div className="text-sm sm:text-base text-red-300 mt-1">{promoCodeError}</div>}
-                        </div>
-                        <div>
-                            <button
-                                onClick={validatePromoCode}
-                                disabled={promoCodeValid || validatingPromo || !promoCode.trim()}
-                                className={`inline-flex items-center justify-center py-4 sm:py-2.5 px-6 sm:px-5 border border-transparent shadow-sm text-base sm:text-base font-medium rounded-full text-white ${promoCodeValid ? 'bg-green-600' : 'bg-[#6b1021] hover:bg-[#5a0d1c] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#6b1021] transition-all duration-200 hover:scale-105'} disabled:opacity-50 disabled:cursor-not-allowed w-full sm:w-auto touch-manipulation min-h-[56px] sm:min-h-0`}
-                            >
-                                {validatingPromo ? 'Проверка...' : promoCodeValid ? 'Приложен' : 'Приложи'}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
+            {promoCodeValid && <p role="status">Приложен код {promoCode} · допълнителна отстъпка {promoDiscount}%</p>}
             <div className="bg-white p-3 sm:p-4 rounded-xl mb-3 sm:mb-4 border border-gray-200 shadow-sm">
-                <h3 className="text-base sm:text-lg font-medium text-gray-800 mb-2 sm:mb-3">
-                    Изберете пакет
+                <h3 id="package-choice-heading" tabIndex={-1} className="text-base sm:text-lg font-medium text-gray-800 mb-2 sm:mb-3">
+                    {isCustomPackageExpanded ? 'Настройте свой пакет' : 'Изберете пакет'}
                 </h3>
 
                 <div className="space-y-2 sm:space-y-3">
-                    {!isCustomPackageExpanded && tariffPresets.filter(preset => preset.active).map((preset) => (
-                        <div key={preset.id} className="border border-gray-300 rounded-lg overflow-hidden shadow-sm">
-                            {/* Accordion Header - enhanced for mobile */}
-                            <div
-                                className="flex items-center justify-between p-3 sm:p-4 bg-gray-100 cursor-pointer hover:bg-gray-200 active:bg-gray-300 transition-colors duration-150 rounded-t-lg"
-                                onClick={() => handleRiskChange(preset.id)}
-                            >
-                                <div className="flex items-center flex-1 min-w-0">
-                                    <div className="flex flex-col w-full">
-                                        <div className="flex items-baseline">
-                      <span className="text-gray-800 font-medium text-base sm:text-lg mr-1.5 sm:mr-3">
-                        {preset.name}
-                      </span>
-                                            <span
-                                                className="text-gray-700 text-sm sm:text-md font-semibold whitespace-nowrap mr-1.5 sm:mr-2">
-                        {formatCurrency(preset.tariff_preset_clauses.find(clause => clause.insurance_clause.id === 1)?.tariff_amount || "0", 0)} {currencySymbol}
-                      </span>
-                                            {!isCustomPackageSelected && selectedRisks[preset.id] && (
-                                                <CheckCircle className="text-primary ml-1" fontSize="medium"/>
-                                            )}
-                                        </div>
-                                        <div className="flex flex-wrap items-center mt-1.5 sm:mt-1">
-                                            <div className="flex items-center">
-                                                {+preset.statistics.total_premium > +preset.statistics.total_amount && (
-                                                    <span
-                                                        className="text-gray-500 text-sm sm:text-md font-semibold whitespace-nowrap line-through mr-1.5 sm:mr-2">
-                            {formatCurrency(
-                                CalcStatisticsService.calculate(
-                                    preset.statistics.total_premium,
-                                    preset.tax_percent,
-                                    preset.discount_percent,
-                                    promoDiscount
-                                ).totalAmountWithoutDiscount
-                            )} {currencySymbol}
-                          </span>
-                                                )}
-                                                <span
-                                                    className="text-primary text-sm sm:text-md font-semibold whitespace-nowrap pulse">
-                          {formatCurrency(
-                              CalcStatisticsService.calculate(
-                                  preset.statistics.total_premium,
-                                  preset.tax_percent,
-                                  preset.discount_percent,
-                                  promoDiscount
-                              ).totalAmount
-                          )} {currencySymbol}
-                        </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <span
-                                    className="bg-gray-200 rounded-full p-1.5 ml-2 flex-shrink-0"
-                                    tabIndex={-1}
-                                    aria-label="Избери този пакет"
-                                >
-                  <svg
-                      className="w-4 h-4 sm:w-5 sm:h-5 text-gray-700 transition-transform flex-shrink-0"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/>
-                  </svg>
-                </span>
-                            </div>
-                        </div>
-                    ))}
+                    {!isCustomPackageExpanded && (
+                        <p className="text-sm text-gray-600">Изберете пакет, за да видите покритията и лимитите.</p>
+                    )}
+                    {!isCustomPackageExpanded && tariffPresets.filter(preset => preset.active).map(preset => {
+                        const insuredSum = preset.tariff_preset_clauses.find(clause => clause.insurance_clause.id === 1)?.tariff_amount || 0;
+                        const price = CalcStatisticsService.calculate(
+                            preset.statistics.total_premium, preset.tax_percent, preset.discount_percent, promoDiscount
+                        );
 
-                    {/* Custom Package Accordion */}
-                    <div className="border border-gray-300 rounded-lg overflow-hidden shadow-sm mt-4">
-                        {/* Custom Package Accordion Header */}
-                        <div
-                            className="flex items-center justify-between p-3 sm:p-4 bg-gray-100 cursor-pointer hover:bg-gray-200 active:bg-gray-300 transition-colors duration-150 rounded-t-lg"
+                        return (
+                            <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => handleRiskChange(preset.id)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-gray-300 bg-gray-100 p-3 text-left hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:p-4"
+                            >
+                                <span>
+                                    <span className="block text-xs text-gray-600">{preset.name}</span>
+                                    <span className="font-semibold text-gray-800">{formatCurrency(insuredSum, 0)} {currencySymbol}</span>
+                                    {!isCustomPackageSelected && selectedRisks[preset.id] && (
+                                        <CheckCircle className="ml-1 text-primary" fontSize="small" />
+                                    )}
+                                </span>
+                                <span className="shrink-0 text-right">
+                                    {price.totalAmountWithoutDiscount > price.totalAmount && (
+                                        <del className="block whitespace-nowrap text-xs text-gray-600">
+                                            {formatCurrency(price.totalAmountWithoutDiscount)} {currencySymbol}
+                                        </del>
+                                    )}
+                                    <span className="block whitespace-nowrap font-semibold text-primary">
+                                        {formatCurrency(price.totalAmount)} {currencySymbol}
+                                    </span>
+                                    <span className="block text-xs text-gray-600">за година</span>
+                                </span>
+                            </button>
+                        );
+                    })}
+
+                    {/* Custom package */}
+                    <div className="border border-gray-300 rounded-lg overflow-clip shadow-sm mt-4">
+                        <button
+                            type="button"
+                            className="w-full text-left px-4 py-3 bg-gray-100 text-primary font-semibold hover:bg-gray-200"
+                            aria-expanded={isCustomPackageExpanded}
                             onClick={toggleCustomPackage}
                         >
-                            <div className="flex items-center flex-1 min-w-0">
-                                <div className="flex flex-col w-full">
-                                    <div className="flex items-center">
-                    <span className="text-gray-800 font-medium text-base sm:text-lg pulse-primary">
-                      Пакет по избор
-                    </span>
-                                        {isCustomPackageSelected && (
-                                            <CheckCircle className="text-primary ml-1" fontSize="medium"/>
-                                        )}
-                                    </div>
-                                    <span className="text-primary-darker text-xs sm:text-sm mt-1 blink-text">
-                    Създайте свой собствен пакет
-                  </span>
-                                </div>
-                            </div>
-                            <div className="bg-gray-200 rounded-full p-1.5 ml-2 flex-shrink-0">
-                                <svg
-                                    className={`w-4 h-4 sm:w-5 sm:h-5 text-gray-700 transition-transform flex-shrink-0 ${isCustomPackageExpanded ? 'transform rotate-180' : ''}`}
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"
-                                          d="M19 9l-7 7-7-7"/>
-                                </svg>
-                            </div>
-                        </div>
+                            {isCustomPackageExpanded ? 'Към готовите пакети' : 'Създайте свой пакет'}
+                        </button>
 
                         {/* Custom Package Accordion Content */}
                         {isCustomPackageExpanded && (
                             <div className="p-3 bg-gray-50">
+                                <p className="mb-3 text-sm text-gray-700">
+                                    Добавете нужните покрития. Сума 0 означава, че покритието не е избрано.
+                                </p>
+                                <div className="sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20 mb-3 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-gray-800 shadow-sm">
+                                    <div className="flex items-center justify-between gap-2" role="status">
+                                        {quoteReady ? (
+                                            <>
+                                                <span className="text-sm font-medium">Годишна премия</span>
+                                                <strong className="shrink-0 whitespace-nowrap text-primary">
+                                                    {formatCurrency(customPrice.totalAmount)} {currencySymbol}
+                                                </strong>
+                                            </>
+                                        ) : <span className="text-sm text-primary">{quoteError || 'Изчисляваме цената…'}</span>}
+                                    </div>
+                                    {quoteError && <button type="button" className="mt-1 text-sm underline" onClick={() => setQuoteRetry(value => value + 1)}>Опитайте отново</button>}
+                                </div>
+
                                 {/* Header - hidden on mobile */}
                                 <div className="hidden sm:flex justify-between border-b border-gray-300 py-1 mb-1">
                                     <div className="font-medium text-gray-800 text-sm sm:text-base">Клаузи</div>
@@ -923,9 +841,14 @@ const CoveredRisksForm = ({
 
                                 {/* Clause rows with input fields - mobile optimized */}
                                 <div className="space-y-1">
-                                    {allClauses.map((clause) => (
-                                        // Hide the clause with id = 3 if estate_type_id is not 4
-                                        (clause.id !== getSolarClauseId() || isSolarByEstateTypeApplicable(formData.estate_type_id)) ? (
+                                    {allClauses.map((clause) => {
+                                        if (clause.id === getSolarClauseId() && !isSolarByEstateTypeApplicable(formData.estate_type_id)) return null;
+
+                                        const maximum = getClauseMaximum(clause.id, clauseConfig, customClauseAmounts);
+                                        const minimum = clauseConfig[clause.id]?.min ?? (clause.id === 1 ? 100000 : 0);
+                                        const amount = Number(customClauseAmounts[clause.id] ?? minimum);
+
+                                        return (
                                             <div key={clause.id}
                                                  className="flex flex-col sm:flex-row sm:justify-between sm:items-center border-b border-gray-200 py-2.5 sm:py-2">
                                                 <div
@@ -952,7 +875,7 @@ const CoveredRisksForm = ({
                                                                     <div className="p-1.5 sm:p-0.5 -m-1.5 sm:-m-0.5">
                                                                         <input
                                                                             type="checkbox"
-                                                                            checked={clauseCheckboxes[clause.id]}
+                                                                            checked={Boolean(clauseCheckboxes[clause.id])}
                                                                             onChange={() => handleClauseCheckboxChange(clause.id)}
                                                                             className="h-5 w-5 sm:h-4 sm:w-4 text-primary focus:ring-primary border-gray-300 rounded touch-manipulation"
                                                                         />
@@ -965,7 +888,7 @@ const CoveredRisksForm = ({
                                                                     <input
                                                                         type="text"
                                                                         inputMode="numeric"
-                                                                        value={customClauseAmounts[clause.id]}
+                                                                        value={customClauseAmounts[clause.id] ?? ''}
                                                                         onChange={(e) => handleClauseAmountChange(clause.id, e.target.value)}
                                                                         placeholder={(window.initialFormData.tariff_amount_coverages[clause.id] && window.initialFormData.tariff_amount_coverages[clause.id].tariff_amount_coverage) || "Сума"}
                                                                         className={`w-full pr-12 pl-11 sm:pl-8 py-4 sm:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary focus:border-primary text-black text-base touch-manipulation bg-gray-100`}
@@ -983,193 +906,27 @@ const CoveredRisksForm = ({
                                                                     </div>
                                                                 </>
                                                             ) : (
-                                                                // Slider implementation for other clauses
-                                                                <div className="p-0">
-                                                                    {/* Display the current value above slider */}
-                                                                    <div className="flex justify-between mb-0">
-                                                                        <Typography variant="body2"
-                                                                                    color="text.secondary"
-                                                                                    sx={{fontSize: '0.7rem'}}>
-                                                                            {(clauseConfig[clause.id]?.min !== undefined
-                                                                                ? clauseConfig[clause.id].min.toLocaleString()
-                                                                                : (clause.id === 1 ? "100,000" : "0"))}
-                                                                        </Typography>
-                                                                        <Typography variant="body2"
-                                                                                    color="text.secondary"
-                                                                                    sx={{fontSize: '0.7rem'}}>
-                                                                            {(clauseConfig[clause.id]?.max !== undefined
-                                                                                ? clauseConfig[clause.id].max.toLocaleString()
-                                                                                : (clause.id === 1 ? "2,000,000" :
-                                                                                    clause.id === 2 ? "100,000" :
-                                                                                        clause.id === getSolarClauseId() ? "15,000" :
-                                                                                            clause.id === 7 ? "20,000" :
-                                                                                                clause.id === 8 ? "50,000" :
-                                                                                                    clause.id === 9 ? "15,000" :
-                                                                                                        clause.id === 10 ? "50,000" :
-                                                                                                            clause.id === 11 ? "15,000" :
-                                                                                                                clause.id === 12 ? "2,000,000" :
-                                                                                                                    clause.id === 13 ? "50,000" :
-                                                                                                                        clause.id === 15 ? "500" : "150"))}
-                                                                        </Typography>
-                                                                    </div>
-
-                                                                    {/* Slider with +/- buttons */}
-                                                                    <div className="flex items-center mt-0">
-                                                                        {/* Minus button */}
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                const currentValue = customClauseAmounts[clause.id]
-                                                                                    ? parseFloat(customClauseAmounts[clause.id])
-                                                                                    : (clauseConfig[clause.id]?.min || (clause.id === 1 ? 100000 : 0));
-                                                                                const step = clauseConfig[clause.id]?.step !== undefined
-                                                                                    ? clauseConfig[clause.id].step
-                                                                                    : (clause.id === 1 ? 10000 :
-                                                                                        clause.id === 2 ? 5000 :
-                                                                                            clause.id === getSolarClauseId() ? 1000 :
-                                                                                                clause.id === 7 ? 1000 :
-                                                                                                    clause.id === 8 ? 1000 :
-                                                                                                        clause.id === 9 ? 1000 :
-                                                                                                            clause.id === 10 ? 1000 :
-                                                                                                                clause.id === 11 ? 1000 :
-                                                                                                                    clause.id === 12 ? 10000 :
-                                                                                                                        clause.id === 13 ? 1000 :
-                                                                                                                            clause.id === 15 ? 50 : 10);
-                                                                                const min = clauseConfig[clause.id]?.min !== undefined
-                                                                                    ? clauseConfig[clause.id].min
-                                                                                    : (clause.id === 1 ? 100000 : 0);
-                                                                                const newValue = Math.max(currentValue - step, min);
-                                                                                handleClauseAmountChange(clause.id, newValue);
-                                                                            }}
-                                                                            className="w-8 h-8 sm:w-6 sm:h-6 flex items-center justify-center bg-gray-200 hover:bg-gray-300 active:bg-gray-400 rounded-full text-gray-700 font-bold text-lg sm:text-base focus:outline-none focus:ring-2 focus:ring-primary touch-manipulation mr-2"
-                                                                            aria-label="Decrease value"
-                                                                        >
-                                                                            -
-                                                                        </button>
-
-                                                                        {/* Slider component */}
-                                                                        <div className="flex-1 mx-2">
-                                                                            <Slider
-                                                                                value={customClauseAmounts[clause.id] ? parseFloat(customClauseAmounts[clause.id]) :
-                                                                                    (clauseConfig[clause.id]?.min || (clause.id === 1 ? 100000 : 0))}
-                                                                                onChange={(_, newValue) => handleClauseAmountChange(clause.id, newValue)}
-                                                                                min={clauseConfig[clause.id]?.min !== undefined ? clauseConfig[clause.id].min : (clause.id === 1 ? 100000 : 0)}
-                                                                                max={clauseConfig[clause.id]?.max !== undefined ? clauseConfig[clause.id].max :
-                                                                                    (clause.id === 1 ? 2000000 :
-                                                                                        clause.id === 2 ? 100000 :
-                                                                                            clause.id === getSolarClauseId() ? 15000 :
-                                                                                                clause.id === 7 ? 20000 :
-                                                                                                    clause.id === 8 ? 50000 :
-                                                                                                        clause.id === 9 ? 15000 :
-                                                                                                            clause.id === 10 ? 50000 :
-                                                                                                                clause.id === 11 ? 15000 :
-                                                                                                                    clause.id === 12 ? 2000000 :
-                                                                                                                        clause.id === 13 ? 50000 :
-                                                                                                                            clause.id === 15 ? 500 : 150)}
-                                                                                step={clauseConfig[clause.id]?.step !== undefined ? clauseConfig[clause.id].step :
-                                                                                    (clause.id === 1 ? 10000 :
-                                                                                        clause.id === 2 ? 5000 :
-                                                                                            clause.id === getSolarClauseId() ? 1000 :
-                                                                                                clause.id === 7 ? 1000 :
-                                                                                                    clause.id === 8 ? 1000 :
-                                                                                                        clause.id === 9 ? 1000 :
-                                                                                                            clause.id === 10 ? 1000 :
-                                                                                                                clause.id === 11 ? 1000 :
-                                                                                                                    clause.id === 12 ? 10000 :
-                                                                                                                        clause.id === 13 ? 1000 :
-                                                                                                                            clause.id === 15 ? 50 : 10)}
-                                                                                valueLabelDisplay="auto"
-                                                                                valueLabelFormat={(value) => `${value.toLocaleString()} ${currencySymbol}`}
-                                                                                sx={{
-                                                                                    color: 'primary.main',
-                                                                                    padding: '10px 0', // Reduced padding (default is 13px)
-                                                                                    '& .MuiSlider-thumb': {
-                                                                                        height: 14,
-                                                                                        width: 14,
-                                                                                    },
-                                                                                    '& .MuiSlider-rail': {
-                                                                                        height: 3,
-                                                                                        border: 'none',
-                                                                                        boxShadow: 'none',
-                                                                                    },
-                                                                                    '& .MuiSlider-track': {
-                                                                                        height: 3,
-                                                                                        border: 'none',
-                                                                                        boxShadow: 'none',
-                                                                                    },
-                                                                                }}
-                                                                            />
-                                                                        </div>
-
-                                                                        {/* Plus button */}
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                const currentValue = customClauseAmounts[clause.id]
-                                                                                    ? parseFloat(customClauseAmounts[clause.id])
-                                                                                    : (clauseConfig[clause.id]?.min || (clause.id === 1 ? 100000 : 0));
-                                                                                const step = clauseConfig[clause.id]?.step !== undefined
-                                                                                    ? clauseConfig[clause.id].step
-                                                                                    : (clause.id === 1 ? 10000 :
-                                                                                        clause.id === 2 ? 5000 :
-                                                                                            clause.id === getSolarClauseId() ? 1000 :
-                                                                                                clause.id === 7 ? 1000 :
-                                                                                                    clause.id === 8 ? 1000 :
-                                                                                                        clause.id === 9 ? 1000 :
-                                                                                                            clause.id === 10 ? 1000 :
-                                                                                                                clause.id === 11 ? 1000 :
-                                                                                                                    clause.id === 12 ? 10000 :
-                                                                                                                        clause.id === 13 ? 1000 :
-                                                                                                                            clause.id === 15 ? 50 : 10);
-                                                                                const max = clauseConfig[clause.id]?.max !== undefined
-                                                                                    ? clauseConfig[clause.id].max
-                                                                                    : (clause.id === 1 ? 2000000 :
-                                                                                        clause.id === 2 ? 100000 :
-                                                                                            clause.id === getSolarClauseId() ? 15000 :
-                                                                                                clause.id === 7 ? 20000 :
-                                                                                                    clause.id === 8 ? 50000 :
-                                                                                                        clause.id === 9 ? 15000 :
-                                                                                                            clause.id === 10 ? 50000 :
-                                                                                                                clause.id === 11 ? 15000 :
-                                                                                                                    clause.id === 12 ? 2000000 :
-                                                                                                                        clause.id === 13 ? 50000 :
-                                                                                                                            clause.id === 15 ? 500 : 150);
-                                                                                const newValue = Math.min(currentValue + step, max);
-                                                                                handleClauseAmountChange(clause.id, newValue);
-                                                                            }}
-                                                                            className="w-8 h-8 sm:w-6 sm:h-6 flex items-center justify-center bg-gray-200 hover:bg-gray-300 active:bg-gray-400 rounded-full text-gray-700 font-bold text-lg sm:text-base focus:outline-none focus:ring-2 focus:ring-primary touch-manipulation ml-2"
-                                                                            aria-label="Increase value"
-                                                                        >
-                                                                            +
-                                                                        </button>
-                                                                    </div>
-
-                                                                    {/* Current value display */}
-                                                                    <div className="text-center"
-                                                                         style={{marginTop: '-8px'}}>
-                                                                        <Typography
-                                                                            className="text-primary font-semibold whitespace-nowrap"
-                                                                            fontWeight="medium" sx={{lineHeight: 1.1}}>
-                                    <span className="text-sm font-semibold">
-                                      {customClauseAmounts[clause.id] ?
-                                          parseInt(customClauseAmounts[clause.id]).toLocaleString() :
-                                          (clause.id === 1 ? "100,000" : "0")} {currencySymbol}
-                                      </span>
-                                                                        </Typography>
-                                                                    </div>
-                                                                </div>
+                                                                <ClauseAmountControl
+                                                                    name={clause.name}
+                                                                    value={amount}
+                                                                    minimum={minimum}
+                                                                    maximum={maximum}
+                                                                    step={clauseConfig[clause.id]?.step ?? defaultClauseSteps[clause.id] ?? 10}
+                                                                    currencySymbol={currencySymbol}
+                                                                    onChange={value => handleClauseAmountChange(clause.id, value)}
+                                                                />
                                                             )}
                                                         </div>
                                                     )}
                                                 </div>
                                             </div>
-                                        ) : null
-                                    ))}
+                                        );
+                                    })}
                                 </div>
 
                                 {/* Statistics section - same design as tariff presets */}
-                                <div
-                                    className="mt-4 sm:mt-6 rounded-lg overflow-hidden border border-gray-300 shadow-md">
+                                {quoteReady && <details className="mt-4 sm:mt-6 rounded-lg overflow-hidden border border-gray-300 shadow-md">
+                                    <summary className="cursor-pointer bg-white p-3 text-gray-800">Разбивка на цената</summary>
                                     <div className="border-b border-gray-200 bg-gray-100 p-2.5 sm:p-3">
                                         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center">
                                             <div className="flex items-start sm:items-center mb-1 sm:mb-0">
@@ -1183,12 +940,7 @@ const CoveredRisksForm = ({
                                             <div
                                                 className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                                 {formatCurrency(
-                                                    CalcStatisticsService.calculate(
-                                                        customPackageStatistics.statistics.total_premium,
-                                                        customPackageStatistics.tax_percent,
-                                                        customPackageStatistics.discount_percent,
-                                                        promoDiscount
-                                                    ).insurancePremiumAmount
+                                                    customPrice.insurancePremiumAmount
                                                 )} {currencySymbol}
                                             </div>
                                         </div>
@@ -1206,12 +958,7 @@ const CoveredRisksForm = ({
                                             <div
                                                 className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                                 {formatCurrency(
-                                                    CalcStatisticsService.calculate(
-                                                        customPackageStatistics.statistics.total_premium,
-                                                        customPackageStatistics.tax_percent,
-                                                        customPackageStatistics.discount_percent,
-                                                        promoDiscount
-                                                    ).regularDiscountAmount
+                                                    customPrice.regularDiscountAmount
                                                 )} {currencySymbol}
                                             </div>
                                         </div>
@@ -1233,12 +980,7 @@ const CoveredRisksForm = ({
                                                     className="font-semibold text-base sm:text-lg ml-2 whitespace-nowrap">
                             <span className="text-primary">
                               {formatCurrency(
-                                  CalcStatisticsService.calculate(
-                                      customPackageStatistics.statistics.total_premium,
-                                      customPackageStatistics.tax_percent,
-                                      customPackageStatistics.discount_percent,
-                                      promoDiscount
-                                  ).promoDiscountAmount
+                                  customPrice.promoDiscountAmount
                               )} {currencySymbol}
                             </span>
                                                 </div>
@@ -1259,12 +1001,7 @@ const CoveredRisksForm = ({
                                             <div
                                                 className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                                 {formatCurrency(
-                                                    CalcStatisticsService.calculate(
-                                                        customPackageStatistics.statistics.total_premium,
-                                                        customPackageStatistics.tax_percent,
-                                                        customPackageStatistics.discount_percent,
-                                                        promoDiscount
-                                                    ).taxAmount
+                                                    customPrice.taxAmount
                                                 )} {currencySymbol}
                                             </div>
                                         </div>
@@ -1282,17 +1019,12 @@ const CoveredRisksForm = ({
                                             <div
                                                 className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto pulse">
                                                 {formatCurrency(
-                                                    CalcStatisticsService.calculate(
-                                                        customPackageStatistics.statistics.total_premium,
-                                                        customPackageStatistics.tax_percent,
-                                                        customPackageStatistics.discount_percent,
-                                                        promoDiscount
-                                                    ).totalAmount
+                                                    customPrice.totalAmount
                                                 )} {currencySymbol}
                                             </div>
                                         </div>
                                     </div>
-                                </div>
+                                </details>}
 
                                 {/* Choose button for custom package */}
                                 <div className="flex flex-col w-full sm:items-center mt-5">
@@ -1304,6 +1036,7 @@ const CoveredRisksForm = ({
                                     )}
                                     <ProceedButton
                                         onClick={handleCustomPackageSelect}
+                                        disabled={!quoteReady || validatingPromo}
                                         text={isCustomPackageSelected ? 'ИЗБРАНО ✓' : 'ИЗБЕРИ'}
                                         showIcon={!isCustomPackageSelected}
                                         className={`w-full sm:w-auto px-6 sm:px-8 shadow-md min-h-[56px] sm:min-h-0`}
@@ -1314,6 +1047,47 @@ const CoveredRisksForm = ({
                     </div>
                 </div>
             </div>
+
+            {/* Promotional Code Section */}
+            <details className="rounded-lg border border-white/30 p-3">
+                <summary className="cursor-pointer">Имате промокод?</summary>
+                <label htmlFor="promotional_code"
+                       className="block text-sm sm:text-base font-medium text-white mb-1 sm:mb-2">
+                    Имате промоционален код?
+                </label>
+                <div className="mt-1 relative rounded-md shadow-sm">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="flex-grow relative">
+                            <div className="relative w-full">
+                                <input
+                                    type="text"
+                                    id="promotional_code"
+                                    value={promoCode}
+                                    onChange={handlePromoCodeChange}
+                                    placeholder="Въведете промоционален код"
+                                    className={`w-full p-2 rounded-md border ${promoCodeError ? 'border-red-500' : 'border-gray-300'} focus:outline-none focus:ring-primary focus:border-primary text-black`}
+                                    disabled={promoCodeValid || validatingPromo}
+                                />
+                                {promoCodeError && (
+                                    <ErrorIcon/>
+                                )}
+                            </div>
+                            {promoCodeError &&
+                                <div className="text-sm sm:text-base text-red-300 mt-1">{promoCodeError}</div>}
+                        </div>
+                        <div>
+                            <button
+                                type="button"
+                                onClick={validatePromoCode}
+                                disabled={promoCodeValid || validatingPromo || !promoCode.trim()}
+                                className={`inline-flex items-center justify-center py-4 sm:py-2.5 px-6 sm:px-5 border border-transparent shadow-sm text-base sm:text-base font-medium rounded-full text-white ${promoCodeValid ? 'bg-green-600' : 'bg-[#6b1021] hover:bg-[#5a0d1c] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#6b1021] transition-all duration-200 hover:scale-105'} disabled:opacity-50 disabled:cursor-not-allowed w-full sm:w-auto touch-manipulation min-h-[56px] sm:min-h-0`}
+                            >
+                                {validatingPromo ? 'Проверка...' : promoCodeValid ? 'Приложен' : 'Приложи'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </details>
 
             <div className="flex flex-col sm:flex-row justify-between gap-3 sm:gap-0 mt-4 sm:mt-6">
                 <BackButton onClick={prevStep} className="shadow-md"/>

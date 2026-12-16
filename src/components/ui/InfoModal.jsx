@@ -1,16 +1,17 @@
-import React, { useState, cloneElement } from 'react';
+import React, { useId, useState, cloneElement } from 'react';
 import { Dialog, DialogContent, DialogTitle, IconButton } from '@mui/material';
 import { Close } from '@mui/icons-material';
 
 const InfoModal = ({ title, content, icon, maxWidth = 'sm' }) => {
   const [open, setOpen] = useState(false);
+  const titleId = useId();
 
   const handleOpen = () => setOpen(true);
   const handleClose = () => setOpen(false);
 
   // Check if icon is an element that accepts onClick prop
   const iconElement = icon && React.isValidElement(icon) 
-    ? cloneElement(icon, { onClick: handleOpen }) 
+    ? cloneElement(icon, { onClick: handleOpen, label: `Виж подробности за „${title}“` })
     : <div onClick={handleOpen} style={{ cursor: 'pointer', display: 'inline-block', touchAction: 'manipulation' }}>{icon}</div>;
 
   return (
@@ -19,6 +20,7 @@ const InfoModal = ({ title, content, icon, maxWidth = 'sm' }) => {
 
       <Dialog
         open={open}
+        aria-labelledby={titleId}
         onClose={handleClose}
         maxWidth={maxWidth}
         fullWidth
@@ -34,7 +36,8 @@ const InfoModal = ({ title, content, icon, maxWidth = 'sm' }) => {
           }
         }}
       >
-        <DialogTitle 
+        <DialogTitle
+          id={titleId}
           style={{ 
             padding: '20px 24px 0 24px',
             display: 'flex',

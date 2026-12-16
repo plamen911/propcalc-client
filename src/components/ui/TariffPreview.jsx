@@ -4,6 +4,9 @@ import {formatCurrency, formatDescription} from "../../utils/formatters.jsx";
 import CalcStatisticsService from "../../services/calc-statistics.js";
 
 const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDiscount }) => {
+    const price = selectedTariff?.statistics
+        ? CalcStatisticsService.forTariff(selectedTariff, promoCodeValid ? promoDiscount : 0)
+        : null;
     // Function to get the heroicon for each type
     const getIcon = (type) => {
         // Heroicons style (without currency icons)
@@ -105,12 +108,7 @@ const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDi
                                         </div>
                                         <div className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                             {formatCurrency(
-                                                CalcStatisticsService.calculate(
-                                                    selectedTariff.statistics.total_premium,
-                                                    selectedTariff.tax_percent,
-                                                    selectedTariff.discount_percent,
-                                                    promoDiscount
-                                                ).insurancePremiumAmount
+                                                price.insurancePremiumAmount
                                             )} {currencySymbol}
                                         </div>
                                     </div>
@@ -128,12 +126,7 @@ const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDi
                                         </div>
                                         <div className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                             {formatCurrency(
-                                                CalcStatisticsService.calculate(
-                                                    selectedTariff.statistics.total_premium,
-                                                    selectedTariff.tax_percent,
-                                                    selectedTariff.discount_percent,
-                                                    promoDiscount
-                                                ).regularDiscountAmount
+                                                price.regularDiscountAmount
                                             )} {currencySymbol}
                                         </div>
                                     </div>
@@ -152,12 +145,7 @@ const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDi
                                         </div>
                                         <div className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                             {formatCurrency(
-                                                CalcStatisticsService.calculate(
-                                                    selectedTariff.statistics.total_premium,
-                                                    selectedTariff.tax_percent,
-                                                    selectedTariff.discount_percent,
-                                                    promoDiscount
-                                                ).promoDiscountAmount
+                                                price.promoDiscountAmount
                                             )} {currencySymbol}
                                         </div>
                                     </div>
@@ -175,12 +163,7 @@ const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDi
                                         </div>
                                         <div className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto">
                                             {formatCurrency(
-                                                CalcStatisticsService.calculate(
-                                                    selectedTariff.statistics.total_premium,
-                                                    selectedTariff.tax_percent,
-                                                    selectedTariff.discount_percent,
-                                                    promoDiscount
-                                                ).taxAmount
+                                                price.taxAmount
                                             )} {currencySymbol}
                                         </div>
                                     </div>
@@ -198,12 +181,7 @@ const TariffPreview = ({ selectedTariff, currencySymbol, promoCodeValid, promoDi
                                     </div>
                                     <div className="text-primary font-semibold text-sm sm:text-base sm:ml-2 self-end sm:self-auto pulse">
                                         {formatCurrency(
-                                            CalcStatisticsService.calculate(
-                                                selectedTariff.statistics.total_premium,
-                                                selectedTariff.tax_percent,
-                                                selectedTariff.discount_percent,
-                                                promoDiscount
-                                            ).totalAmount
+                                            price.totalAmount
                                         )} {currencySymbol}
                                     </div>
                                 </div>

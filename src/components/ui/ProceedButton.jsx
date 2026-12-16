@@ -24,7 +24,7 @@ const ProceedButton = ({
   iconPosition = 'right',
   children
 }) => {
-  const baseClasses = "inline-flex items-center justify-center py-4 sm:py-2.5 px-6 sm:px-5 border border-transparent shadow-sm text-base sm:text-base font-medium rounded-full text-white bg-[#6b1021] hover:bg-[#5a0d1c] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#6b1021] transition-all duration-200 hover:scale-105 min-h-[56px] sm:min-h-0 touch-manipulation";
+  const baseClasses = "inline-flex items-center justify-center py-4 sm:py-2.5 px-6 sm:px-5 border border-primary/25 shadow-sm text-base sm:text-base font-medium rounded-full text-primary bg-white enabled:hover:bg-white/90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-white transition-all duration-200 hover:scale-105 min-h-[56px] sm:min-h-0 touch-manipulation";
   
   const disabledClasses = disabled ? 'opacity-50 cursor-not-allowed' : '';
   

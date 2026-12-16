@@ -11,10 +11,42 @@ import TariffPreviewForm from "./TariffPreviewForm.jsx";
 
 const MultiStepForm = () => {
   const [currentStep, setCurrentStep] = useState(0);
-  const [previousStep, setPreviousStep] = useState(0);
-  const [direction, setDirection] = useState('forward');
-  const [animating, setAnimating] = useState(false);
-  const formContainerRef = useRef(null);
+  const [submittedOrder, setSubmittedOrder] = useState(null);
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const displayedStep = submittedOrder ? 4 : currentStep;
+  const activeStep = useRef(0);
+  const navigationPending = useRef(false);
+  const navigationId = useRef(null);
+  const formHeading = useRef(null);
+
+  useEffect(() => {
+    const id = Math.random().toString(36).slice(2);
+    navigationId.current = id;
+    window.history.replaceState({ ...window.history.state, propcalc: { id, step: 0 } }, '');
+
+    const handleHistoryChange = ({ state }) => {
+      const entry = state?.propcalc;
+      if (entry?.id !== id) return;
+
+      navigationPending.current = false;
+      // Advancing must go through the active step's validation.
+      if (entry.step > activeStep.current) {
+        window.history.go(activeStep.current - entry.step);
+        return;
+      }
+
+      activeStep.current = entry.step;
+      setCurrentStep(entry.step);
+    };
+
+    window.addEventListener('popstate', handleHistoryChange);
+    return () => window.removeEventListener('popstate', handleHistoryChange);
+  }, []);
+
+  useEffect(() => {
+    formHeading.current?.focus({ preventScroll: true });
+    formHeading.current?.scrollIntoView({ block: 'start' });
+  }, [displayedStep]);
 
   const [formData, setFormData] = useState({
     settlement_id: '',
@@ -28,6 +60,7 @@ const MultiStepForm = () => {
   const [selectedRisks, setSelectedRisks] = useState({});
   const [isCustomPackageSelected, setIsCustomPackageSelected] = useState(false);
   const [selectedTariff, setSelectedTariff] = useState(null);
+  const [quoteProperty, setQuoteProperty] = useState(null);
   const [currencySymbol, setCurrencySymbol] = useState('');
 
   // State for InsurerForm
@@ -51,6 +84,7 @@ const MultiStepForm = () => {
     property_owner_gender: '',
     property_address: ''
   });
+  const [policyParties, setPolicyParties] = useState(null);
   const [checkedItems, setCheckedItems] = useState({});
 
   // State for clause checkboxes (for clauses 14 and 16)
@@ -65,7 +99,6 @@ const MultiStepForm = () => {
   const [promoCodeValid, setPromoCodeValid] = useState(false);
   const [promoCodeError, setPromoCodeError] = useState('');
   const [promoDiscount, setPromoDiscount] = useState(null);
-  const [promoDiscountedAmount, setPromoDiscountedAmount] = useState(null);
   const [validatingPromo, setValidatingPromo] = useState(false);
   const [promoCodeId, setPromoCodeId] = useState(null);
 
@@ -118,7 +151,8 @@ const MultiStepForm = () => {
     
     setFormData(prevState => ({
       ...prevState,
-      [name]: value
+      [name]: value,
+      ...(name === 'estate_type_id' && value !== prevValue ? { estate_subtype_id: '' } : {})
     }));
     
     // Reset custom package data when estate_type_id changes
@@ -136,42 +170,38 @@ const MultiStepForm = () => {
       });
       // Do not reset promotional code state - preserve applied promo codes
     }
+    if (name === 'area_sq_meters' && value !== prevValue) {
+      setCustomClauseAmounts({});
+      setSelectedRisks({});
+      setLastOpenedAccordion(null);
+      setIsCustomPackageSelected(false);
+      setSelectedTariff(null);
+      setClauseCheckboxes({14: false, 15: false, 16: false});
+    }
   };
 
   const nextStep = () => {
-    if (animating) return;
-    setAnimating(true);
-    setDirection('forward');
-    setPreviousStep(currentStep);
-    setTimeout(() => {
-      setCurrentStep(prevStep => prevStep + 1);
-      setTimeout(() => {
-        setAnimating(false);
-      }, 700); // Match this with the CSS transition duration
-    }, 50);
+    if (navigationPending.current || activeStep.current !== currentStep || currentStep >= 4) return;
+
+    const step = currentStep + 1;
+    window.history.pushState({ ...window.history.state, propcalc: { id: navigationId.current, step } }, '');
+    activeStep.current = step;
+    setCurrentStep(step);
   };
 
   const prevStep = () => {
-    if (animating) return;
-    setAnimating(true);
-    setDirection('backward');
-    setPreviousStep(currentStep);
-    setTimeout(() => {
-      setCurrentStep(prevStep => prevStep - 1);
-      setTimeout(() => {
-        setAnimating(false);
-      }, 700); // Match this with the CSS transition duration
-    }, 50);
+    if (navigationPending.current || activeStep.current === 0) return;
+    navigationPending.current = true;
+    window.history.back();
   };
 
   const resetForm = () => {
-    // Reset animation state first
-    setAnimating(false);
-    setDirection('forward');
-    setPreviousStep(0);
-
-    // Reset all form state to initial values
-    setCurrentStep(0);
+    setSubmittedOrder(null);
+    setPolicyParties(null);
+    if (activeStep.current > 0) {
+      navigationPending.current = true;
+      window.history.go(-activeStep.current);
+    }
     setFormData({
       settlement_id: '',
       estate_type_id: '',
@@ -215,8 +245,8 @@ const MultiStepForm = () => {
     setPromoCodeValid(false);
     setPromoCodeError('');
     setPromoDiscount(null);
-    setPromoDiscountedAmount(null);
     setValidatingPromo(false);
+    setPromoCodeId(null);
   };
 
   const renderStep = () => {
@@ -239,13 +269,16 @@ const MultiStepForm = () => {
     }
 
     // Render the appropriate step if data is loaded successfully
-    switch (currentStep) {
+    switch (displayedStep) {
       case 0:
         return (
           <EstateDataForm 
             formData={formData} 
             handleChange={handleChange} 
-            nextStep={nextStep}
+            nextStep={property => {
+              setQuoteProperty(property);
+              nextStep();
+            }}
             setCustomClauseAmounts={setCustomClauseAmounts}
           />
         );
@@ -275,8 +308,6 @@ const MultiStepForm = () => {
                 setPromoCodeError={setPromoCodeError}
                 promoDiscount={promoDiscount}
                 setPromoDiscount={setPromoDiscount}
-                promoDiscountedAmount={promoDiscountedAmount}
-                setPromoDiscountedAmount={setPromoDiscountedAmount}
                 validatingPromo={validatingPromo}
                 setValidatingPromo={setValidatingPromo}
                 setPromoCodeId={setPromoCodeId}
@@ -291,13 +322,16 @@ const MultiStepForm = () => {
                 currencySymbol={currencySymbol}
                 promoCodeValid={promoCodeValid}
                 promoDiscount={promoDiscount}
-                formData={formData}
+                quoteProperty={quoteProperty}
             />
         );
       case 3:
         return (
           <InsurerForm 
-            nextStep={nextStep} 
+            nextStep={data => {
+              setPolicyParties(data);
+              nextStep();
+            }}
             prevStep={prevStep}
             selectedTariff={selectedTariff}
             insurerData={insurerData}
@@ -308,7 +342,6 @@ const MultiStepForm = () => {
             formData={formData}
             promoCodeValid={promoCodeValid}
             promoDiscount={promoDiscount}
-            promoDiscountedAmount={promoDiscountedAmount}
           />
         );
       case 4:
@@ -316,14 +349,17 @@ const MultiStepForm = () => {
           <OrderPreviewForm 
             prevStep={prevStep}
             selectedTariff={selectedTariff}
-            insurerData={insurerData}
+            insurerData={policyParties ?? insurerData}
             checkedItems={checkedItems}
             formData={formData}
             currencySymbol={currencySymbol}
             resetForm={resetForm}
+            policyData={submittedOrder}
+            setPolicyData={setSubmittedOrder}
+            isSubmitting={submittingOrder}
+            setIsSubmitting={setSubmittingOrder}
             promoCodeValid={promoCodeValid}
             promoDiscount={promoDiscount}
-            promoDiscountedAmount={promoDiscountedAmount}
             promoCodeId={promoCodeId}
           />
         );
@@ -340,29 +376,12 @@ const MultiStepForm = () => {
     'Преглед поръчка'
   ];
 
-  // Define custom animation styles with enhanced effects
-  const slideLeftEnter = 'translate-x-0 opacity-100 scale-100';
-  const slideLeftExit = '-translate-x-full opacity-0 scale-95';
-  const slideRightEnter = 'translate-x-0 opacity-100 scale-100';
-  const slideRightExit = 'translate-x-full opacity-0 scale-95';
-
-  // Get animation classes based on direction and previous/current step
-  const getAnimationClasses = () => {
-    if (!animating) return 'translate-x-0 opacity-100 scale-100';
-
-    if (direction === 'forward') {
-      return previousStep < currentStep ? slideLeftEnter : slideLeftExit;
-    } else {
-      return previousStep > currentStep ? slideRightEnter : slideRightExit;
-    }
-  };
-
   return (
-    <div className="bg-primary text-white rounded-lg shadow-lg overflow-hidden transition-all duration-300 hover:shadow-xl">
+    <div className="bg-primary text-white rounded-lg shadow-lg overflow-clip transition-all duration-300 hover:shadow-xl">
       {/* Header with title and step indicator - improved for mobile */}
       <div className="p-4 sm:p-6 md:p-8 border-b border-primary/30 flex flex-col sm:flex-row justify-between items-center gap-3 sm:gap-0">
         <div>
-          <h2 className="text-xl sm:text-2xl font-medium text-center sm:text-left">
+          <h2 ref={formHeading} tabIndex={-1} className="text-xl sm:text-2xl font-medium text-center sm:text-left">
             ЗАСТРАХОВКА ИМУЩЕСТВО
           </h2>
           <div className="text-sm text-white/70">
@@ -370,7 +389,7 @@ const MultiStepForm = () => {
           </div>
         </div>
         <span className="px-3 sm:px-4 py-1.5 sm:py-2 bg-white text-primary rounded-full border-2 border-white text-sm sm:text-base font-medium whitespace-nowrap">
-          Стъпка {currentStep + 1} от {steps.length}
+          Стъпка {displayedStep + 1} от {steps.length}
         </span>
       </div>
 
@@ -381,13 +400,13 @@ const MultiStepForm = () => {
             <div key={label} className="flex flex-col items-center w-1/5">
               <div className="relative flex items-center">
                 <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center ${
-                  currentStep > index || (index === 3 && currentStep === 3)
+                  displayedStep > index
                     ? 'bg-white text-primary' 
-                    : currentStep === index 
+                    : displayedStep === index
                       ? 'bg-white text-primary' 
                       : 'bg-white/30 text-white'
                 }`}>
-                  {currentStep > index || (index === 3 && currentStep === 3) ? (
+                  {displayedStep > index ? (
                     <svg className="w-4 h-4 sm:w-6 sm:h-6" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
                     </svg>
@@ -397,7 +416,7 @@ const MultiStepForm = () => {
                 </div>
                 {index < steps.length - 1 && (
                   <div className={`absolute top-4 sm:top-5 h-0.5 left-8 right-0 sm:left-10 sm:right-0 ${
-                    currentStep > index ? 'bg-primary' : 'bg-white/30'
+                    displayedStep > index ? 'bg-primary' : 'bg-white/30'
                   }`} style={{ width: 'calc(100% - 8px)' }}></div>
                 )}
               </div>
@@ -409,18 +428,8 @@ const MultiStepForm = () => {
         </div>
       </div>
 
-      {/* Form content - improved for mobile with fancy animation */}
-      <div className="p-4 sm:p-6 md:p-8 bg-primary relative overflow-hidden">
-        <div 
-          ref={formContainerRef}
-          className={`transform transition-all duration-700 ease-out ${getAnimationClasses()}`}
-          style={{ 
-            transitionTimingFunction: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
-            willChange: 'transform, opacity, scale'
-          }}
-        >
-          {renderStep()}
-        </div>
+      <div className="p-4 sm:p-6 md:p-8 bg-primary">
+        {renderStep()}
       </div>
     </div>
   );

@@ -1,10 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Button, 
   Paper, 
   Typography, 
-  Box,
-  Alert,
   Checkbox,
   FormControlLabel,
   Divider,
@@ -13,14 +11,18 @@ import {
 import { styled } from '@mui/material/styles';
 import BackButton from './ui/BackButton.jsx';
 import ProceedButton from './ui/ProceedButton.jsx';
-import ThumbUpAltIcon from '@mui/icons-material/ThumbUpAlt';
 import CheckIcon from './ui/CheckIcon.jsx';
+import EstateSubtypeLabel from './ui/EstateSubtypeLabel.jsx';
+import BrokerMandatePreview from './ui/BrokerMandatePreview.jsx';
+import CompletedBrokerMandate from './ui/CompletedBrokerMandate.jsx';
 import api from '../services/api';
+import { getEstateSubtypes } from '../services/estate-subtypes-api';
+import { getSettlements } from '../services/settlements-api';
+import { ID_NUMBER_TYPE_COMPANY } from '../utils/helpers';
 import ErrorDisplay from './ui/ErrorDisplay.jsx';
-// import { formatCurrency } from '../utils/formatters';
 import TariffPreview from "./ui/TariffPreview.jsx";
 import CalcStatisticsService from "../services/calc-statistics.js";
-import { our_broker_name, our_office_name, our_office_email, our_office_phone1, our_office_phone2 } from "../config/company.js";
+import { our_broker_name, our_brand_logo, our_office_name, our_office_email, our_office_phone1, our_office_phone2 } from "../config/company.js";
 
 // Styled Paper component for the preview section§
 const PreviewPaper = styled(Paper)(({ theme }) => ({
@@ -31,36 +33,13 @@ const PreviewPaper = styled(Paper)(({ theme }) => ({
   border: '1px solid rgba(255, 255, 255, 0.2)'
 }));
 
-// Styled Alert component for success messages
-const SuccessAlert = styled(Alert)(({ theme }) => ({
-  backgroundColor: 'rgba(139, 33, 49, 0.2)',
-  color: theme.palette.primary.main,
-  border: '1px solid rgba(139, 33, 49, 0.3)',
-  borderRadius: theme.shape.borderRadius * 2,
-  padding: theme.spacing(1.5),
-  [theme.breakpoints.up('sm')]: {
-    padding: theme.spacing(2),
-  },
-  '& .MuiAlert-icon': {
-    color: theme.palette.primary.main,
-    marginRight: theme.spacing(1.5),
-    [theme.breakpoints.up('sm')]: {
-      marginRight: theme.spacing(2),
-    },
-  },
-  '& .MuiAlert-message': {
-    fontSize: '0.875rem',
-    [theme.breakpoints.up('sm')]: {
-      fontSize: '1rem',
-    },
-  }
-}));
+const documentRowClassName = 'flex items-center py-3 sm:py-2 text-primary hover:text-primary-dark transition-colors duration-150 text-sm sm:text-base break-words';
 
-const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems, formData, currencySymbol, resetForm, promoCodeValid, promoDiscount, promoDiscountedAmount, promoCodeId }) => {
+const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems, formData, currencySymbol, resetForm, promoCodeValid, promoDiscount, promoCodeId, policyData, setPolicyData, isSubmitting, setIsSubmitting }) => {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState(null);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  const [policyData, setPolicyData] = useState(null);
+  const isSubmitted = Boolean(policyData);
+  const confirmationHeading = useRef(null);
   const [personRoleOptions, setPersonRoleOptions] = useState([]);
   const [idNumberTypeOptions, setIdNumberTypeOptions] = useState([]);
   const [settlementData, setSettlementData] = useState(null);
@@ -72,6 +51,13 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
   const [propertyOwnerSettlementData, setPropertyOwnerSettlementData] = useState(null);
   const [nationalityOptions, setNationalityOptions] = useState([]);
   const [documentLinks, setDocumentLinks] = useState([]);
+  const isCompanyOwner = insurerData?.property_owner_id_number_type_id === ID_NUMBER_TYPE_COMPANY;
+
+  useEffect(() => {
+    if (!isSubmitted) return;
+    confirmationHeading.current?.focus({ preventScroll: true });
+    confirmationHeading.current?.scrollIntoView({ block: 'center' });
+  }, [isSubmitted]);
 
   // Helper function to get the person role text based on the ID
   const getPersonRoleText = () => {
@@ -97,6 +83,7 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
 
   // Helper function to get the property owner ID number type text based on the ID
   const getPropertyOwnerIdNumberTypeText = () => {
+    if (isCompanyOwner) return "ЕИК / БУЛСТАТ:";
     if (!insurerData || !insurerData.property_owner_id_number_type_id || idNumberTypeOptions.length === 0) {
       return "ЕГН/ЛНЧ/Паспорт №:"; // Default fallback
     }
@@ -125,15 +112,7 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
     return selectedType ? selectedType.name : "Не е посочено";
   };
 
-  // Helper function to get the estate subtype name based on the ID
-  const getEstateSubtypeName = () => {
-    if (!formData || !formData.estate_subtype_id || estateSubtypes.length === 0) {
-      return "Не е посочено"; // Default fallback
-    }
-
-    const selectedSubtype = estateSubtypes.find(subtype => String(subtype.id) === String(formData.estate_subtype_id));
-    return selectedSubtype ? selectedSubtype.name : "Не е посочено";
-  };
+  const selectedSubtype = estateSubtypes.find(subtype => String(subtype.id) === String(formData?.estate_subtype_id));
 
   // Helper function to get the distance to water name based on the ID
   const getDistanceToWaterName = () => {
@@ -171,42 +150,25 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
 
         // Fetch settlement data if insurer_settlement_id is available
         if (insurerData && insurerData.insurer_settlement_id) {
-          const settlementResponse = await api.get('/api/v1/form-data/settlements', {
-            params: { id: insurerData.insurer_settlement_id }
-          });
-          const settlementData = Array.isArray(settlementResponse.data) && settlementResponse.data.length > 0 
-            ? settlementResponse.data[0] 
-            : null;
+          const [settlementData = null] = await getSettlements({ id: insurerData.insurer_settlement_id });
           setSettlementData(settlementData);
         }
 
         // Fetch property owner settlement data if property_owner_settlement_id is available
         if (insurerData && insurerData.property_owner_settlement_id) {
-          const propertyOwnerSettlementResponse = await api.get('/api/v1/form-data/settlements', {
-            params: { id: insurerData.property_owner_settlement_id }
-          });
-          const propertyOwnerSettlementData = Array.isArray(propertyOwnerSettlementResponse.data) && propertyOwnerSettlementResponse.data.length > 0
-            ? propertyOwnerSettlementResponse.data[0]
-            : null;
+          const [propertyOwnerSettlementData = null] = await getSettlements({ id: insurerData.property_owner_settlement_id });
           setPropertyOwnerSettlementData(propertyOwnerSettlementData);
         }
 
         // Fetch estate settlement data if settlement_id is available
         if (formData && formData.settlement_id) {
-          const estateSettlementResponse = await api.get('/api/v1/form-data/settlements', {
-            params: { id: formData.settlement_id }
-          });
-          const estateSettlementData = Array.isArray(estateSettlementResponse.data) && estateSettlementResponse.data.length > 0 
-            ? estateSettlementResponse.data[0] 
-            : null;
+          const [estateSettlementData = null] = await getSettlements({ id: formData.settlement_id });
           setEstateSettlementData(estateSettlementData);
         }
 
         // Fetch estate subtypes if estate_type_id is available
         if (formData && formData.estate_type_id) {
-          const estateSubtypesResponse = await api.get(`/api/v1/form-data/estate-subtypes/${formData.estate_type_id}`);
-          const estateSubtypesData = Array.isArray(estateSubtypesResponse.data) ? estateSubtypesResponse.data : [];
-          setEstateSubtypes(estateSubtypesData);
+          setEstateSubtypes(await getEstateSubtypes(formData.estate_type_id));
         }
 
         // Fetch nationality options
@@ -231,38 +193,6 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
     fetchOptions();
   }, [insurerData, formData]);
 
-  // Opens the service contract (Договор за възлагане) filled with the insurer details
-  // entered so far. The tab is opened synchronously so popup blockers allow it, then
-  // pointed at the PDF once the API has rendered it.
-  const handleServiceContractClick = async (event) => {
-    event.preventDefault();
-    const contractWindow = window.open('', '_blank');
-
-    try {
-      const response = await api.post('/api/v1/service-contracts/preview', {
-        full_name: insurerData.full_name,
-        id_number: insurerData.id_number,
-        insurer_settlement_id: insurerData.insurer_settlement_id,
-        permanent_address: insurerData.permanent_address,
-        phone: insurerData.phone,
-        email: insurerData.email,
-      }, { responseType: 'blob' });
-
-      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
-      if (contractWindow) {
-        contractWindow.location.href = url;
-      } else {
-        window.location.assign(url);
-      }
-    } catch (err) {
-      console.error('Error generating the service contract:', err);
-      if (contractWindow) {
-        contractWindow.close();
-      }
-      setError('Грешка при генериране на договора за възлагане. Моля, опитайте отново.');
-    }
-  };
-
   const handleTermsChange = (event) => {
     setTermsAccepted(event.target.checked);
     if (event.target.checked && error) {
@@ -272,7 +202,7 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
 
   const validateForm = () => {
     if (!termsAccepted) {
-      setError('Моля, приемете общите условия, за да продължите');
+      setError('Поставете отметката.');
       return false;
     }
     return true;
@@ -280,9 +210,11 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting || isSubmitted) return;
     setError(null); // Clear any previous errors
 
     if (validateForm()) {
+      setIsSubmitting(true);
       try {
         // Prepare the data to be sent to the API
         const policyData = {
@@ -319,18 +251,13 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
           property_owner_permanent_address: insurerData.property_owner_permanent_address,
 
           // Property checklist items
-          property_checklist_items: checkedItems
+          property_checklist_items: checkedItems,
+          personal_data_consent: termsAccepted,
+          broker_mandate_confirmed: true
         };
 
-        const stats = CalcStatisticsService.calculate(
-            selectedTariff.statistics.total_premium,
-            selectedTariff.tax_percent,
-            selectedTariff.discount_percent,
-            promoDiscount
-        );
-
-        // Add tariff data and financial data if a tariff is selected
         if (selectedTariff) {
+          const stats = CalcStatisticsService.forTariff(selectedTariff, promoCodeValid ? promoDiscount : 0);
           policyData.tariff_preset_id = selectedTariff.id;
           policyData.subtotal = stats.insurancePremiumAmount;
           policyData.discount = selectedTariff.discount_percent || 0;
@@ -353,10 +280,6 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
           if (promoCodeValid && promoDiscount && promoCodeId) {
             policyData.promotional_code_id = promoCodeId;
             policyData.promotional_code_discount = promoDiscount;
-            // If a promo discount is applied, update the total
-            if (promoDiscountedAmount) {
-              policyData.total = promoDiscountedAmount;
-            }
           }
         } else {
           // Set default financial values for custom offers
@@ -366,24 +289,20 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
           policyData.total = 0;
         }
 
-        // Submit the data to the API
-        const response = await api.post('/api/v1/insurance-policies', policyData);
-
-        // If successful, set isSubmitted to true and store the response data
-        if (response.status === 201) {
-          setPolicyData(response.data);
-          setIsSubmitted(true);
+        const { status, data } = await api.post('/api/v1/insurance-policies', policyData);
+        // The order is saved once it has a number. A missing contract PDF is not a failed
+        // order: showing an error here would make the customer submit it a second time.
+        if (status !== 201 || !data?.code) {
+          throw new Error('The server did not return a confirmed order.');
         }
+        setPolicyData(data);
       } catch (err) {
-        // Check if the error response contains specific error messages
-        if (err.response && err.response.data && err.response.data.errors) {
-          // If there are specific error messages, display them
-          const errorMessages = err.response.data.errors.join(', ');
-          setError(errorMessages);
-        } else {
-          // If no specific error messages, display the generic error
-          setError('Възникна грешка при изпращането на поръчката. Моля, опитайте отново.');
-        }
+        const errors = err.response?.data?.errors;
+        setError(Array.isArray(errors) && errors.length
+          ? errors.join(', ')
+          : 'Възникна грешка при изпращането на заявката. Моля, опитайте отново.');
+      } finally {
+        setIsSubmitting(false);
       }
     }
   };
@@ -391,83 +310,44 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
   return (
     <form onSubmit={handleSubmit}>
       {isSubmitted && policyData && (
-        <Box sx={{ mb: { xs: 3, sm: 3 }, display: 'flex', flexDirection: 'column', alignItems: 'center', px: { xs: 1, sm: 3 } }}>
-          <SuccessAlert 
-            severity="success" 
-            icon={false}
-            sx={{
-              maxWidth: '100%',
-              width: '100%',
-              backgroundColor: 'transparent',
-              border: 'none',
-              fontSize: { xs: '0.875rem', sm: '1rem' },
-              '& .MuiAlert-icon': {
-                display: 'none'
-              },
-              mb: 3,
-              py: { xs: 1, sm: 1 },
-              px: { xs: 0, sm: 0 }
-            }}
-          >
-            <div className="text-left">
-              <div className="flex items-start mb-4 sm:mb-5">
-                <ThumbUpAltIcon className="text-white flex-shrink-0 mr-3" style={{ fontSize: '2rem' }} />
-                <div className="text-xl sm:text-2xl font-bold text-white leading-tight">
-                  ВАШАТА ПОРЪЧКА Е ПРИЕТА УСПЕШНО!
-                </div>
-              </div>
-              <div className="bg-white rounded-lg overflow-hidden mb-5 sm:mb-6 divide-y divide-gray-200">
-                <div className="px-4 sm:px-5 py-3">
-                  <span className="text-base sm:text-lg font-medium text-gray-700">
-                    НОМЕР НА ПОРЪЧКАТА:{' '}
-                  </span>
-                  <span className="text-lg sm:text-xl font-bold text-primary pulse-primary">
-                    {policyData.code}
-                  </span>
-                </div>
-                <div className="px-4 sm:px-5 py-3">
-                  <p className="text-sm sm:text-base text-gray-700 leading-relaxed">
-                    Екипът на <span className="font-bold text-primary">{our_broker_name}</span>, част от <span className="font-bold text-primary">{our_office_name}</span>, Ви благодари за направения избор.
-                  </p>
-                </div>
-                <div className="px-4 sm:px-5 py-3">
-                  <p className="text-sm sm:text-base text-gray-700 leading-relaxed">
-                    Нашите експерти ще обработят заявката и ще се свържат с Вас по телефон или имейл за уточняване на плащане и доставка на полицата.
-                  </p>
-                </div>
-                <div className="px-4 sm:px-5 py-3">
-                  <p className="mb-1 text-sm sm:text-base text-gray-700">
-                    <span className="text-gray-500">Имейл: </span>
-                    <a href={`mailto:${our_office_email}`} className="font-medium text-primary hover:underline">
-                      {our_office_email}
-                    </a>
-                  </p>
-                  <p className="text-sm sm:text-base text-gray-700">
-                    <span className="text-gray-500">Телефон: </span>
-                    <a href={`tel:${our_office_phone1.replace(/\s/g, '')}`} className="font-medium text-primary hover:underline">
-                      {our_office_phone1}
-                    </a>
-                    <span className="text-gray-400"> / </span>
-                    <a href={`tel:${our_office_phone2.replace(/\s/g, '')}`} className="font-medium text-primary hover:underline">
-                      {our_office_phone2}
-                    </a>
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  if (typeof resetForm === 'function') {
-                    resetForm();
-                  }
-                }}
-                className="inline-flex items-center justify-center py-4 sm:py-3 px-8 sm:px-6 border-2 border-white text-base font-medium rounded-full text-white bg-transparent hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-white transition-all duration-200 min-h-[60px] sm:min-h-[56px] w-full sm:w-auto touch-manipulation"
-              >
-                <CheckIcon className="text-white mr-2 flex-shrink-0 h-5 w-5" />
-                ГОТОВО
-              </button>
+        <section aria-labelledby="order-confirmation-title"
+          className="mx-auto max-w-xl rounded-2xl bg-white px-4 py-6 text-center text-gray-900 shadow-sm sm:px-8 sm:py-8">
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <CheckIcon aria-hidden="true" className="h-5 w-5" />
+          </div>
+          <h3 id="order-confirmation-title" ref={confirmationHeading} tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-primary sm:text-3xl">
+            Заявката е приета
+          </h3>
+          <p className="mt-2 text-sm text-gray-700">
+            Номер на заявката <strong className="ml-1 inline-block break-all text-base text-primary">{policyData.code}</strong>
+          </p>
+          <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-gray-700 sm:text-base">
+            Благодарим ви за доверието. Ще се свържем с вас по телефон или имейл, за да уточним плащането и получаването на полицата.
+          </p>
+
+          {policyData.mandate_pdf ? (
+            <CompletedBrokerMandate pdf={policyData.mandate_pdf} />
+          ) : (
+            <p className="mt-4 text-sm text-gray-700">Договорът за възлагане е в имейла с потвърждението на заявката.</p>
+          )}
+
+          <div className="mt-5 border-t border-gray-200 pt-5">
+            <img className="mx-auto h-auto w-36 sm:w-44" src={our_brand_logo} alt={our_broker_name} />
+            <p className="mt-2 text-sm text-gray-700">Част от {our_office_name}</p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm font-medium text-primary">
+              <a href={`mailto:${our_office_email}`} className="break-all underline underline-offset-2">{our_office_email}</a>
+              {[our_office_phone1, our_office_phone2].map(phone => (
+                <a key={phone} href={`tel:${phone.replace(/\s/g, '')}`} className="whitespace-nowrap underline underline-offset-2">{phone}</a>
+              ))}
             </div>
-          </SuccessAlert>
-        </Box>
+          </div>
+
+          <button type="button" onClick={resetForm}
+            className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-8 py-2.5 text-base font-semibold text-white hover:bg-primary-dark focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:w-auto">
+            Готово
+          </button>
+        </section>
       )}
 
       {!isSubmitted && (
@@ -516,15 +396,17 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-3 sm:py-2">
                       <div className="text-gray-800 text-base sm:text-base pr-2 font-medium mb-1 sm:mb-0 sm:w-1/3">Вид имот:</div>
-                      <div className="text-gray-800 text-base sm:text-base font-semibold sm:w-2/3">{getEstateSubtypeName()}</div>
+                      <div className="text-gray-800 text-base sm:text-base font-semibold sm:w-2/3">
+                        <EstateSubtypeLabel subtype={selectedSubtype} />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-3 sm:py-2">
                       <div className="text-gray-800 text-base sm:text-base pr-2 font-medium mb-1 sm:mb-0 sm:w-1/3">Отстояние от воден басейн:</div>
                       <div className="text-gray-800 text-base sm:text-base font-semibold sm:w-2/3">{getDistanceToWaterName()}</div>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-3 sm:py-2">
-                      <div className="text-gray-800 text-base sm:text-base pr-2 font-medium mb-1 sm:mb-0 sm:w-1/3">РЗП:</div>
-                      <div className="text-gray-800 text-base sm:text-base font-semibold sm:w-2/3">{formData.area_sq_meters ? `${formData.area_sq_meters} кв.м.` : 'Не е посочено'}</div>
+                      <div className="text-gray-800 text-base sm:text-base pr-2 font-medium mb-1 sm:mb-0 sm:w-1/3">Площ на имота:</div>
+                      <div className="text-gray-800 text-base sm:text-base font-semibold sm:w-2/3">{formData.area_sq_meters ? `${formData.area_sq_meters} кв. м` : 'Не е посочено'}</div>
                     </div>
                   </div>
                 </div>
@@ -552,13 +434,13 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             <div className="mb-4">
               <div className="bg-white p-3 sm:p-4 rounded-xl mb-3 sm:mb-4 border border-gray-200 shadow-sm">
                 <h3 className="text-base sm:text-lg font-medium text-gray-800 mb-2 sm:mb-3">
-                  Собственик
+                  {isCompanyOwner ? 'Фирма собственик' : 'Собственик'}
                 </h3>
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
                   <div className="space-y-2 sm:space-y-3">
                     {/* Property Owner Name */}
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
-                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">Име:</div>
+                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">{isCompanyOwner ? 'Наименование:' : 'Име:'}</div>
                       <div className="text-gray-800 text-sm sm:text-base font-semibold sm:w-2/3">{insurerData.property_owner_name}</div>
                     </div>
                     {/* Property Owner ID Number */}
@@ -566,8 +448,8 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
                       <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">{getPropertyOwnerIdNumberTypeText()}</div>
                       <div className="text-gray-800 text-sm sm:text-base font-semibold sm:w-2/3">{insurerData.property_owner_id_number}</div>
                     </div>
-                    {/* Show additional fields for ЛНЧ (id = 2) or Паспорт № (id = 3) */}
-                    {(insurerData.property_owner_id_number_type_id === '2' || insurerData.property_owner_id_number_type_id === '3') && (
+                    {/* Additional fields for ЛНЧ */}
+                    {insurerData.property_owner_id_number_type_id === '2' && (
                       <>
                         {/* Birth Date */}
                         {insurerData.property_owner_birth_date && (
@@ -598,14 +480,13 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
                         )}
                       </>
                     )}
-                    {/* Property Owner Settlement */}
-                    <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
+                    {!isCompanyOwner && <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
                       <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">Населено място:</div>
                       <div className="text-gray-800 text-sm sm:text-base font-semibold sm:w-2/3">{propertyOwnerSettlementData ? propertyOwnerSettlementData.name : 'Не е посочено'}</div>
-                    </div>
+                    </div>}
                     {/* Property Owner Address */}
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
-                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">Постоянен адрес:</div>
+                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">{isCompanyOwner ? 'Адрес на управление:' : 'Постоянен адрес:'}</div>
                       <div className="text-gray-800 text-sm sm:text-base font-semibold sm:w-2/3">{insurerData.property_owner_permanent_address || 'Не е посочено'}</div>
                     </div>
                   </div>
@@ -618,12 +499,12 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             <div className="mb-4">
               <div className="bg-white p-3 sm:p-4 rounded-xl mb-3 sm:mb-4 border border-gray-200 shadow-sm">
                 <h3 className="text-base sm:text-lg font-medium text-gray-800 mb-2 sm:mb-3">
-                  Застраховащ
+                  {isCompanyOwner ? 'Представляващ' : 'Застраховащ'}
                 </h3>
                 <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
                   <div className="space-y-2 sm:space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
-                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">{getPersonRoleText()}</div>
+                      <div className="text-gray-800 text-sm sm:text-base pr-2 font-medium mb-0.5 sm:mb-0 sm:w-1/3">{isCompanyOwner ? 'Име:' : getPersonRoleText()}</div>
                       <div className="text-gray-800 text-sm sm:text-base font-semibold sm:w-2/3">{insurerData.full_name}</div>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center border-b border-gray-200 py-2">
@@ -694,20 +575,13 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
                     href={doc.uri}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center py-3 sm:py-2 text-primary hover:text-primary-dark transition-colors duration-150 text-sm sm:text-base break-words"
+                    className={documentRowClassName}
                   >
                     <CheckIcon className="text-primary mr-3 flex-shrink-0 h-6 w-6 sm:h-5 sm:w-5" />
                     <span className="underline">{doc.title}</span>
                   </a>
                 ))}
-                <a
-                  href="#"
-                  onClick={handleServiceContractClick}
-                  className="flex items-center py-3 sm:py-2 text-primary hover:text-primary-dark transition-colors duration-150 text-sm sm:text-base break-words"
-                >
-                  <CheckIcon className="text-primary mr-3 flex-shrink-0 h-6 w-6 sm:h-5 sm:w-5" />
-                  <span className="underline">Договор за възлагане</span>
-                </a>
+                <BrokerMandatePreview title="Електронен договор за възлагане" insurerData={insurerData} rowClassName={documentRowClassName} />
               </div>
             </div>
           </div>
@@ -721,7 +595,7 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
               className="mt-0.5 sm:mt-1 mr-3 sm:mr-3 h-6 w-6 sm:h-4 sm:w-4 text-primary border-white/50 rounded focus:ring-primary"
             />
             <label htmlFor="terms-checkbox" className="text-white text-sm sm:text-base leading-tight -mt-1 sm:mt-0">
-              Декларирам, че съм съгласен/а предоставените от мен лични данни по смисъла на чл.2 от Закона за защита на личните данни, да бъдат обработвани от {our_office_name} за предоставяне на застрахователни услуги, предоставяни на Асоциацията на българските застрахователи и Комисията за финансов надзор.
+              Съгласявам се {our_office_name} да обработва личните ми данни за застрахователно обслужване.
             </label>
           </div>
 
@@ -731,6 +605,10 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             </div>
           )}
 
+          <p className="mt-3 text-sm leading-snug text-white">
+            Със заявката потвърждавате договора за възлагане.
+          </p>
+
           <div className="flex flex-col sm:flex-row justify-between gap-5 sm:gap-3 mt-6 sm:mt-6">
             <BackButton 
               onClick={prevStep} 
@@ -738,8 +616,8 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             />
             <ProceedButton
               type="submit"
-              disabled={isSubmitted}
-              text={isSubmitted ? 'Изпратено' : 'ЗАВЪРШИ'}
+              disabled={isSubmitting || isSubmitted}
+              text={isSubmitting ? 'Изпращаме заявката…' : 'Изпрати заявка за полица'}
               className="order-1 sm:order-2 py-4 sm:py-3 min-h-[60px] sm:min-h-[48px] text-base"
             />
           </div>

@@ -5,6 +5,8 @@ import BackButton from './ui/BackButton.jsx';
 import ProceedButton from './ui/ProceedButton.jsx';
 import {Dialog, DialogContent, DialogTitle, IconButton, Typography} from '@mui/material';
 import api from '../services/api';
+import { getSettlements } from '../services/settlements-api';
+import { ID_NUMBER_TYPE_COMPANY } from '../utils/helpers';
 import LoadingSpinner from './ui/LoadingSpinner.jsx';
 import ErrorDisplay from './ui/ErrorDisplay.jsx';
 import ErrorIcon from './ui/ErrorIcon.jsx';
@@ -12,6 +14,32 @@ import InfoModal from './ui/InfoModal.jsx';
 import CalcStatisticsService from '../services/calc-statistics';
 import { formatDescription } from '../utils/formatters';
 import TariffPreview from "./ui/TariffPreview.jsx";
+
+const AddressChoices = ({ name, title, choices, value, onChange, address, invalid }) => (
+  <fieldset data-address-field={name} tabIndex={-1}
+    aria-describedby={invalid && !value ? `${name}-error` : undefined}
+    className="min-w-0 max-w-full scroll-mt-4 border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+    <legend className="mb-2 max-w-full p-0 text-sm font-semibold">
+      {title} <span className="text-primary">*</span>
+    </legend>
+    <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+      {choices.map(([choice, label]) => (
+        <label key={choice} className="block min-w-0 cursor-pointer sm:flex-1">
+          <input type="radio" name={name} value={choice} checked={value === choice}
+            onChange={onChange} className="peer sr-only" aria-invalid={invalid} />
+          <span className={`flex min-h-11 items-center gap-2 break-words rounded-lg border px-3 py-2 text-sm font-medium peer-checked:border-primary peer-checked:bg-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 ${invalid ? 'border-red-600' : 'border-gray-300'}`}>
+            {value === choice && <CheckCircle aria-hidden="true" fontSize="inherit" className="shrink-0" />}
+            <span className="min-w-0">{label}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+    {address && <p className="mt-2 break-words rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-800">{address}</p>}
+    {invalid && !value && <p id={`${name}-error`} className="mt-2 text-sm font-medium text-red-800">Изберете адрес.</p>}
+  </fieldset>
+);
+
+const normalizeAddress = address => address?.trim().toLocaleLowerCase('bg').replace(/\s+/g, ' ');
 
 const InsurerForm = ({
   nextStep,
@@ -23,7 +51,6 @@ const InsurerForm = ({
   formData
 }) => {
   const [propertyChecklistItems, setPropertyChecklistItems] = useState([]);
-  const [personRoleOptions, setPersonRoleOptions] = useState([]);
   const [idNumberTypeOptions, setIdNumberTypeOptions] = useState([]);
   const [nationalityOptions, setNationalityOptions] = useState([]);
   const [showSettlementOptions, setShowSettlementOptions] = useState(false);
@@ -32,7 +59,7 @@ const InsurerForm = ({
   const [selectedSettlement, setSelectedSettlement] = useState(null);
   const [propertySettlement, setPropertySettlement] = useState(null);
   const [settlementInput, setSettlementInput] = useState('');
-  const [propertyOwnerSettlement, setPropertyOwnerSettlement] = useState(null);
+  const [, setPropertyOwnerSettlement] = useState(null);
   const [propertyOwnerSettlementInput, setPropertyOwnerSettlementInput] = useState('');
   const [showPropertyOwnerSettlementOptions, setShowPropertyOwnerSettlementOptions] = useState(false);
   const [filteredPropertyOwnerSettlements, setFilteredPropertyOwnerSettlements] = useState([]);
@@ -43,9 +70,36 @@ const InsurerForm = ({
   const [tempDate, setTempDate] = useState({ year: new Date().getFullYear(), month: new Date().getMonth(), day: new Date().getDate() });
   const settlementRef = useRef(null);
   const propertyOwnerSettlementRef = useRef(null);
-  const [isOwnerAddressSame, setIsOwnerAddressSame] = useState(false);
-  const [isInsurerAddressSameAsProperty, setIsInsurerAddressSameAsProperty] = useState(false);
-  const [isInsurerAddressSameAsOwner, setIsInsurerAddressSameAsOwner] = useState(false);
+  const insurerSettlementSearch = useRef(null);
+  const ownerSettlementSearch = useRef(null);
+
+  useEffect(() => () => {
+    insurerSettlementSearch.current?.abort();
+    ownerSettlementSearch.current?.abort();
+  }, []);
+  const isOwner = insurerData.person_role_id === '1';
+  const isOtherOwner = insurerData.person_role_id === '3';
+  const isCompany = insurerData.person_role_id === 'company';
+  const canFillRequest = isOwner || isOtherOwner || isCompany;
+  const ownerAddressChoice = insurerData.ownerAddressSource || '';
+  const isOwnerAddressSame = ownerAddressChoice === 'property';
+  const canReuseOwnerAddress = isOtherOwner && ownerAddressChoice === 'other'
+    && Boolean(insurerData.property_owner_settlement_id && insurerData.property_owner_permanent_address?.trim());
+  const ownerAddressIsDuplicate = isOtherOwner && (isOwnerAddressSame || (
+    canReuseOwnerAddress && String(insurerData.property_owner_settlement_id) === String(formData.settlement_id)
+    && normalizeAddress(insurerData.property_owner_permanent_address) === normalizeAddress(insurerData.property_address)
+  ));
+  const insurerAddressChoice = insurerData.insurerAddressSource === 'owner' && ownerAddressIsDuplicate
+    ? 'property' : insurerData.insurerAddressSource || '';
+  const isInsurerAddressSameAsProperty = insurerAddressChoice === 'property';
+  const isInsurerAddressSameAsOwner = insurerAddressChoice === 'owner' && canReuseOwnerAddress;
+  const propertyAddressLabel = [propertySettlement?.name, insurerData.property_address?.trim()].filter(Boolean).join(', ');
+  const ownerAddressLabel = [propertyOwnerSettlementInput, insurerData.property_owner_permanent_address?.trim()].filter(Boolean).join(', ');
+  const insurerAddressChoices = [['property', 'Адресът на имота']];
+  if (!ownerAddressIsDuplicate && (canReuseOwnerAddress || insurerAddressChoice === 'owner')) {
+    insurerAddressChoices.push(['owner', 'Адресът на собственика']);
+  }
+  insurerAddressChoices.push(['other', 'Друг адрес']);
 
   // Initialize tempDate when birth_date changes
   useEffect(() => {
@@ -64,16 +118,10 @@ const InsurerForm = ({
   useEffect(() => {
     const fetchFormData = async () => {
       try {
-        // Fetch person role options
-        const personRoleResponse = await api.get('/api/v1/form-data/person-role');
-        const personRoleData = Array.isArray(personRoleResponse.data) ? personRoleResponse.data : [];
-        // Add empty option with label "Изберете"
-        setPersonRoleOptions([{ id: "", name: "Изберете" }, ...personRoleData]);
-
         // Fetch id number type options
         const idNumberTypeResponse = await api.get('/api/v1/form-data/id-number-type');
         const idNumberTypeData = Array.isArray(idNumberTypeResponse.data) ? idNumberTypeResponse.data : [];
-        setIdNumberTypeOptions(idNumberTypeData);
+        setIdNumberTypeOptions(idNumberTypeData.filter(option => String(option.id) !== ID_NUMBER_TYPE_COMPANY));
 
         // Fetch property checklist items
         const propertyChecklistResponse = await api.get('/api/v1/form-data/property-checklist');
@@ -101,7 +149,6 @@ const InsurerForm = ({
       } catch (err) {
         console.error('Error fetching form data:', err);
         setErrors(['Failed to load form data']);
-        setPersonRoleOptions([]);
         setIdNumberTypeOptions([]);
         setPropertyChecklistItems([]);
         setNationalityOptions([]);
@@ -122,6 +169,11 @@ const InsurerForm = ({
     const value = e.target.value;
     setSettlementInput(value);
 
+    insurerSettlementSearch.current?.abort();
+    if (insurerData.insurer_settlement_id) {
+      setInsurerData(previous => ({ ...previous, insurer_settlement_id: '' }));
+    }
+
     if (value.trim() === '') {
       setFilteredSettlements([]);
       setShowSettlementOptions(false);
@@ -136,16 +188,15 @@ const InsurerForm = ({
       }
     }
 
-    // Fetch settlements from API
+    const controller = new AbortController();
+    insurerSettlementSearch.current = controller;
     const fetchSettlements = async () => {
       try {
-        const response = await api.get('/api/v1/form-data/settlements', {
-          params: { query: value }
-        });
-        const data = Array.isArray(response.data) ? response.data : [];
+        const data = await getSettlements({ query: value }, controller.signal);
         setFilteredSettlements(data);
         setShowSettlementOptions(data.length > 0);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Error fetching settlements:', err);
         setFilteredSettlements([]);
         setShowSettlementOptions(false);
@@ -159,6 +210,11 @@ const InsurerForm = ({
   const handlePropertyOwnerSettlementInputChange = (e) => {
     const value = e.target.value;
     setPropertyOwnerSettlementInput(value);
+
+    ownerSettlementSearch.current?.abort();
+    if (insurerData.property_owner_settlement_id) {
+      setInsurerData(previous => ({ ...previous, property_owner_settlement_id: '' }));
+    }
 
     if (value.trim() === '') {
       setFilteredPropertyOwnerSettlements([]);
@@ -174,16 +230,15 @@ const InsurerForm = ({
       }
     }
 
-    // Fetch settlements from API
+    const controller = new AbortController();
+    ownerSettlementSearch.current = controller;
     const fetchSettlements = async () => {
       try {
-        const response = await api.get('/api/v1/form-data/settlements', {
-          params: { query: value }
-        });
-        const data = Array.isArray(response.data) ? response.data : [];
+        const data = await getSettlements({ query: value }, controller.signal);
         setFilteredPropertyOwnerSettlements(data);
         setShowPropertyOwnerSettlementOptions(data.length > 0);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Error fetching settlements:', err);
         setFilteredPropertyOwnerSettlements([]);
         setShowPropertyOwnerSettlementOptions(false);
@@ -195,6 +250,7 @@ const InsurerForm = ({
 
   // Handle settlement selection
   const handleSettlementSelect = (settlement) => {
+    insurerSettlementSearch.current?.abort();
     setInsurerData(prev => ({
       ...prev,
       insurer_settlement_id: settlement.id
@@ -214,6 +270,7 @@ const InsurerForm = ({
 
   // Handle property owner settlement selection
   const handlePropertyOwnerSettlementSelect = (settlement) => {
+    ownerSettlementSearch.current?.abort();
     setInsurerData(prev => ({
       ...prev,
       property_owner_settlement_id: settlement.id
@@ -233,64 +290,53 @@ const InsurerForm = ({
 
   // Fetch selected settlement when insurer_settlement_id changes
   useEffect(() => {
+    if (!insurerData.insurer_settlement_id) return;
+    const controller = new AbortController();
     const fetchSelectedSettlement = async (settlementId) => {
       try {
-        const response = await api.get(`/api/v1/form-data/settlements`, {
-          params: { id: settlementId }
-        });
-        const data = Array.isArray(response.data) && response.data.length > 0 ? response.data[0] : null;
+        const [data = null] = await getSettlements({ id: settlementId }, controller.signal);
         setSelectedSettlement(data);
         if (data) {
           setSettlementInput(`${data.name}, ${data.post_code}`);
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Error fetching selected settlement:', err);
         setSelectedSettlement(null);
       }
     };
 
-    if (insurerData.insurer_settlement_id) {
-      fetchSelectedSettlement(insurerData.insurer_settlement_id);
-    } else {
-      setSelectedSettlement(null);
-      setSettlementInput('');
-    }
+    fetchSelectedSettlement(insurerData.insurer_settlement_id);
+    return () => controller.abort();
   }, [insurerData.insurer_settlement_id]);
 
   // Fetch selected property owner settlement when property_owner_settlement_id changes
   useEffect(() => {
+    if (!insurerData.property_owner_settlement_id) return;
+    const controller = new AbortController();
     const fetchSelectedPropertyOwnerSettlement = async (settlementId) => {
       try {
-        const response = await api.get(`/api/v1/form-data/settlements`, {
-          params: { id: settlementId }
-        });
-        const data = Array.isArray(response.data) && response.data.length > 0 ? response.data[0] : null;
+        const [data = null] = await getSettlements({ id: settlementId }, controller.signal);
         setPropertyOwnerSettlement(data);
         if (data) {
           setPropertyOwnerSettlementInput(`${data.name}, ${data.post_code}`);
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error('Error fetching selected property owner settlement:', err);
         setPropertyOwnerSettlement(null);
       }
     };
 
-    if (insurerData.property_owner_settlement_id) {
-      fetchSelectedPropertyOwnerSettlement(insurerData.property_owner_settlement_id);
-    } else {
-      setPropertyOwnerSettlement(null);
-      setPropertyOwnerSettlementInput('');
-    }
+    fetchSelectedPropertyOwnerSettlement(insurerData.property_owner_settlement_id);
+    return () => controller.abort();
   }, [insurerData.property_owner_settlement_id]);
 
   // Fetch property settlement when formData.settlement_id changes
   useEffect(() => {
     const fetchPropertySettlement = async (settlementId) => {
       try {
-        const response = await api.get(`/api/v1/form-data/settlements`, {
-          params: { id: settlementId }
-        });
-        const data = Array.isArray(response.data) && response.data.length > 0 ? response.data[0] : null;
+        const [data = null] = await getSettlements({ id: settlementId });
         setPropertySettlement(data);
       } catch (err) {
         console.error('Error fetching property settlement:', err);
@@ -328,71 +374,7 @@ const InsurerForm = ({
   const handleChange = (e) => {
     const { name, value } = e.target;
 
-    // Create a new state object with the updated field
-    const newState = {
-      ...insurerData,
-      [name]: value
-    };
-
-    // If the person_role_id is changed to "1" and certain fields are empty, copy values from property owner
-    if (name === 'person_role_id' && value === '1') {
-      // Check if the fields are empty
-      const isFullNameEmpty = !insurerData.full_name || insurerData.full_name.trim() === '';
-      const isIdNumberEmpty = !insurerData.id_number || insurerData.id_number.trim() === '';
-      const isSettlementEmpty = !insurerData.insurer_settlement_id;
-      const isPhoneEmpty = !insurerData.phone || insurerData.phone.trim() === '';
-      const isEmailEmpty = !insurerData.email || insurerData.email.trim() === '';
-      const isBirthDateEmpty = !insurerData.birth_date;
-      const isNationalityEmpty = !insurerData.insurer_nationality_id;
-      const isGenderEmpty = !insurerData.gender;
-
-      // If all fields are empty, copy values from property owner
-      if (isFullNameEmpty && isIdNumberEmpty && isSettlementEmpty && isPhoneEmpty && isEmailEmpty && isBirthDateEmpty && isNationalityEmpty && isGenderEmpty) {
-        // Copy property_owner_name to full_name if available
-        if (insurerData.property_owner_name && insurerData.property_owner_name.trim() !== '') {
-          newState.full_name = insurerData.property_owner_name;
-        }
-
-        // Copy property_owner_id_number to id_number if available
-        if (insurerData.property_owner_id_number && insurerData.property_owner_id_number.trim() !== '') {
-          newState.id_number = insurerData.property_owner_id_number;
-        }
-
-        // Copy property_owner_id_number_type_id to id_number_type_id if available
-        if (insurerData.property_owner_id_number_type_id) {
-          newState.id_number_type_id = insurerData.property_owner_id_number_type_id;
-        }
-
-        // Copy property_owner_settlement to settlement_input if available
-        if (propertyOwnerSettlement) {
-          setSettlementInput(`${propertyOwnerSettlement.name}, ${propertyOwnerSettlement.post_code}`);
-          newState.insurer_settlement_id = insurerData.property_owner_settlement_id;
-        }
-
-        // Copy property_address to permanent_address if available
-        if (insurerData.property_owner_permanent_address && insurerData.property_owner_permanent_address.trim() !== '') {
-          newState.permanent_address = insurerData.property_owner_permanent_address;
-        }
-
-        // Copy property_owner_birth_date to birth_date if available
-        if (insurerData.property_owner_birth_date) {
-          newState.birth_date = insurerData.property_owner_birth_date;
-        }
-
-        // Copy property_owner_nationality_id to insurer_nationality_id if available
-        if (insurerData.property_owner_nationality_id) {
-          newState.insurer_nationality_id = insurerData.property_owner_nationality_id;
-        }
-
-        // Copy property_owner_gender to gender if available
-        if (insurerData.property_owner_gender) {
-          newState.gender = insurerData.property_owner_gender;
-        }
-      }
-    }
-
-    // Update the state with the new values
-    setInsurerData(newState);
+    setInsurerData(previous => ({ ...previous, [name]: value }));
 
     // Clear the field from invalidFields when the user changes its value
     if (invalidFields.includes(name)) {
@@ -562,13 +544,13 @@ const InsurerForm = ({
     return age >= 18;
   };
 
-  const validateForm = () => {
+  const validateForm = (insurerData, form) => {
     const newInvalidFields = [];
     const errorMessages = [];
 
     // Field labels mapping
     const fieldLabels = {
-      'person_role_id': 'В качеството на',
+      'person_role_id': 'Чий е имотът',
       'full_name': 'Имена по документи за самоличност',
       'id_number_type_id': 'Тип на документ за самоличност',
       'id_number': 'Номер на документ за самоличност',
@@ -652,15 +634,18 @@ const InsurerForm = ({
     }
 
     // Validate other fields
-    if (!insurerData.insurer_settlement_id) {
+    if (!insurerAddressChoice || (insurerAddressChoice === 'owner' && !isInsurerAddressSameAsOwner)) {
+      newInvalidFields.push('insurerAddressSource');
+      errorMessages.push(insurerAddressChoice ? 'Попълнете адреса на собственика, за да го използвате и за вас.' : 'Изберете кой е вашият постоянен адрес.');
+    } else if (!insurerData.insurer_settlement_id) {
       newInvalidFields.push('insurer_settlement_id');
       errorMessages.push(`Моля, изберете ${fieldLabels['insurer_settlement_id'].toLowerCase()}`);
     }
 
-    if (!insurerData.permanent_address.trim()) {
+    if (insurerAddressChoice && !insurerData.permanent_address.trim()) {
       newInvalidFields.push('permanent_address');
       errorMessages.push(`Моля, въведете ${fieldLabels['permanent_address'].toLowerCase()}`);
-    } else if (!validatePermanentAddress(insurerData.permanent_address)) {
+    } else if (insurerAddressChoice && !validatePermanentAddress(insurerData.permanent_address)) {
       newInvalidFields.push('permanent_address');
       errorMessages.push(`Позволени символи за полето "${fieldLabels['permanent_address']}" - букви на кирилица, букви I, V, X на латиница, цифри от 0 до 9, препинателни знаци – точка, двуеточие, точка и запетая, кавички и символи - № ( ) /.`);
     }
@@ -675,57 +660,59 @@ const InsurerForm = ({
       errorMessages.push(`Моля, въведете валиден ${fieldLabels['email'].toLowerCase()} адрес`);
     }
 
-    // Validate property owner name
-    if (!insurerData.property_owner_name?.trim()) {
-      newInvalidFields.push('property_owner_name');
-      errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_name'].toLowerCase()}`);
-    } else if (!validateFullName(insurerData.property_owner_name)) {
-      newInvalidFields.push('property_owner_name');
-      errorMessages.push(`Полето "${fieldLabels['property_owner_name']}" трябва да съдържа две или повече имена на кирилица.`);
-    }
-
-    // Validate property owner ID number type
-    if (!insurerData.property_owner_id_number_type_id) {
-      newInvalidFields.push('property_owner_id_number_type_id');
-      errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_id_number_type_id'].toLowerCase()}`);
-    }
-
-    // Validate property owner ID number based on type
-    if (!insurerData.property_owner_id_number?.trim()) {
-      newInvalidFields.push('property_owner_id_number');
-      errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_id_number'].toLowerCase()}`);
-    } else if (insurerData.property_owner_id_number_type_id === '1' && !validateEGN(insurerData.property_owner_id_number)) {
-      // Check if property_owner_id_number_type_id is ЕГН (assuming id 1 is for ЕГН)
-      newInvalidFields.push('property_owner_id_number');
-      errorMessages.push(`Невалиден номер на ЕГН в полето "${fieldLabels['property_owner_id_number']}".`);
-    } else if (insurerData.property_owner_id_number_type_id === '2' && !validateLNCh(insurerData.property_owner_id_number)) {
-      // For ЛНЧ, validate that it contains 10 digits
-      newInvalidFields.push('property_owner_id_number');
-      errorMessages.push(`Полето "ЛНЧ" трябва да съдържа 10 цифри.`);
-    }
-
-    // Check if property_owner_id_number_type_id is ЛНЧ (id 2) or Паспорт № (id 3)
-    if (insurerData.property_owner_id_number_type_id === '2' || insurerData.property_owner_id_number_type_id === '3') {
-      // Validate property owner birth date
-      if (!insurerData.property_owner_birth_date) {
-        newInvalidFields.push('property_owner_birth_date');
-        errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_birth_date'].toLowerCase()}`);
-      } else if (!validateAge(insurerData.property_owner_birth_date)) {
-        // Validate age (must be at least 18 years old)
-        newInvalidFields.push('property_owner_birth_date');
-        errorMessages.push(`Собственикът трябва да е на възраст над 18 години в полето "${fieldLabels['property_owner_birth_date']}".`);
+    if (!isCompany) {
+      // Validate property owner name
+      if (!insurerData.property_owner_name?.trim()) {
+        newInvalidFields.push('property_owner_name');
+        errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_name'].toLowerCase()}`);
+      } else if (!validateFullName(insurerData.property_owner_name)) {
+        newInvalidFields.push('property_owner_name');
+        errorMessages.push(`Полето "${fieldLabels['property_owner_name']}" трябва да съдържа две или повече имена на кирилица.`);
       }
 
-      // Validate property owner nationality
-      if (!insurerData.property_owner_nationality_id) {
-        newInvalidFields.push('property_owner_nationality_id');
-        errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_nationality_id'].toLowerCase()}`);
+      // Validate property owner ID number type
+      if (!insurerData.property_owner_id_number_type_id) {
+        newInvalidFields.push('property_owner_id_number_type_id');
+        errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_id_number_type_id'].toLowerCase()}`);
       }
 
-      // Validate property owner gender
-      if (!insurerData.property_owner_gender) {
-        newInvalidFields.push('property_owner_gender');
-        errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_gender'].toLowerCase()}`);
+      // Validate property owner ID number based on type
+      if (!insurerData.property_owner_id_number?.trim()) {
+        newInvalidFields.push('property_owner_id_number');
+        errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_id_number'].toLowerCase()}`);
+      } else if (insurerData.property_owner_id_number_type_id === '1' && !validateEGN(insurerData.property_owner_id_number)) {
+        // Check if property_owner_id_number_type_id is ЕГН (assuming id 1 is for ЕГН)
+        newInvalidFields.push('property_owner_id_number');
+        errorMessages.push(`Невалиден номер на ЕГН в полето "${fieldLabels['property_owner_id_number']}".`);
+      } else if (insurerData.property_owner_id_number_type_id === '2' && !validateLNCh(insurerData.property_owner_id_number)) {
+        // For ЛНЧ, validate that it contains 10 digits
+        newInvalidFields.push('property_owner_id_number');
+        errorMessages.push(`Полето "ЛНЧ" трябва да съдържа 10 цифри.`);
+      }
+
+      // Check if property_owner_id_number_type_id is ЛНЧ (id 2) or Паспорт № (id 3)
+      if (insurerData.property_owner_id_number_type_id === '2' || insurerData.property_owner_id_number_type_id === '3') {
+        // Validate property owner birth date
+        if (!insurerData.property_owner_birth_date) {
+          newInvalidFields.push('property_owner_birth_date');
+          errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_birth_date'].toLowerCase()}`);
+        } else if (!validateAge(insurerData.property_owner_birth_date)) {
+          // Validate age (must be at least 18 years old)
+          newInvalidFields.push('property_owner_birth_date');
+          errorMessages.push(`Собственикът трябва да е на възраст над 18 години в полето "${fieldLabels['property_owner_birth_date']}".`);
+        }
+
+        // Validate property owner nationality
+        if (!insurerData.property_owner_nationality_id) {
+          newInvalidFields.push('property_owner_nationality_id');
+          errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_nationality_id'].toLowerCase()}`);
+        }
+
+        // Validate property owner gender
+        if (!insurerData.property_owner_gender) {
+          newInvalidFields.push('property_owner_gender');
+          errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_gender'].toLowerCase()}`);
+        }
       }
     }
 
@@ -738,24 +725,48 @@ const InsurerForm = ({
       errorMessages.push(`Позволени символи за полето "${fieldLabels['property_address']}" - букви на кирилица, букви I, V, X на латиница, цифри от 0 до 9, препинателни знаци – точка, двуеточие, точка и запетая, кавички и символи - № ( ) /.`);
     }
 
-    // Validate property owner settlement
-    if (!insurerData.property_owner_settlement_id) {
-      newInvalidFields.push('property_owner_settlement_id');
-      errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_settlement_id'].toLowerCase()}`);
-    }
+    if (isCompany) {
+      if (!insurerData.company_name?.trim()) {
+        newInvalidFields.push('company_name');
+        errorMessages.push('Въведете наименование на фирмата.');
+      }
+      if (!/^\d{9}(?:\d{4})?$/.test(insurerData.company_identifier?.trim() || '')) {
+        newInvalidFields.push('company_identifier');
+        errorMessages.push('Въведете ЕИК / БУЛСТАТ от 9 или 13 цифри.');
+      }
+      if (!insurerData.company_address?.trim()) {
+        newInvalidFields.push('company_address');
+        errorMessages.push('Въведете адреса на управление.');
+      }
+    } else {
+      if (isOtherOwner && !ownerAddressChoice) {
+        newInvalidFields.push('ownerAddressSource');
+        errorMessages.push('Изберете кой е постоянният адрес на собственика.');
+      } else if (!insurerData.property_owner_settlement_id) {
+        newInvalidFields.push('property_owner_settlement_id');
+        errorMessages.push(`Моля, изберете ${fieldLabels['property_owner_settlement_id'].toLowerCase()}`);
+      }
 
-    // Validate property owner permanent address
-    if (!insurerData.property_owner_permanent_address?.trim()) {
-      newInvalidFields.push('property_owner_permanent_address');
-      errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_permanent_address'].toLowerCase()}`);
-    } else if (!validatePermanentAddress(insurerData.property_owner_permanent_address)) {
-      newInvalidFields.push('property_owner_permanent_address');
-      errorMessages.push(`Позволени символи за полето "${fieldLabels['property_owner_permanent_address']}" - букви на кирилица, букви I, V, X на латиница, цифри от 0 до 9, препинателни знаци – точка, двуеточие, точка и запетая, кавички и символи - № ( ) /.`);
+      // Validate property owner permanent address
+      if ((!isOtherOwner || ownerAddressChoice) && !insurerData.property_owner_permanent_address?.trim()) {
+        newInvalidFields.push('property_owner_permanent_address');
+        errorMessages.push(`Моля, въведете ${fieldLabels['property_owner_permanent_address'].toLowerCase()}`);
+      } else if ((!isOtherOwner || ownerAddressChoice) && !validatePermanentAddress(insurerData.property_owner_permanent_address)) {
+        newInvalidFields.push('property_owner_permanent_address');
+        errorMessages.push(`Позволени символи за полето "${fieldLabels['property_owner_permanent_address']}" - букви на кирилица, букви I, V, X на латиница, цифри от 0 до 9, препинателни знаци – точка, двуеточие, точка и запетая, кавички и символи - № ( ) /.`);
+      }
     }
 
     // Update state with invalid fields and error messages
     setInvalidFields(newInvalidFields);
     setErrors(errorMessages);
+
+    const firstInvalidAddress = Array.from(form.querySelectorAll('[data-address-field]'))
+      .find(field => newInvalidFields.includes(field.dataset.addressField));
+    if (firstInvalidAddress) {
+      firstInvalidAddress.focus({ preventScroll: true });
+      firstInvalidAddress.scrollIntoView({ block: 'center' });
+    }
 
     return newInvalidFields.length === 0;
   };
@@ -767,12 +778,50 @@ const InsurerForm = ({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    setErrors([]); // Clear any previous errors
-    setInvalidFields([]); // Clear any previous invalid fields
+    if (!canFillRequest || !areAllItemsChecked()) return;
 
-    if (validateForm()) {
-      nextStep();
+    const data = { ...insurerData };
+    if (isOtherOwner && isOwnerAddressSame) {
+      data.property_owner_settlement_id = formData.settlement_id;
+      data.property_owner_permanent_address = data.property_address;
     }
+    if (isInsurerAddressSameAsProperty) {
+      data.insurer_settlement_id = formData.settlement_id;
+      data.permanent_address = data.property_address;
+    } else if (isInsurerAddressSameAsOwner) {
+      data.insurer_settlement_id = data.property_owner_settlement_id;
+      data.permanent_address = data.property_owner_permanent_address || '';
+    }
+
+    if (isOwner) {
+      Object.assign(data, {
+        property_owner_name: data.full_name,
+        property_owner_id_number: data.id_number,
+        property_owner_id_number_type_id: data.id_number_type_id,
+        property_owner_birth_date: data.birth_date,
+        property_owner_nationality_id: data.insurer_nationality_id,
+        property_owner_gender: data.gender,
+        property_owner_settlement_id: data.insurer_settlement_id,
+        property_owner_permanent_address: data.permanent_address
+      });
+    }
+
+    if (!validateForm(data, e.currentTarget)) return;
+    if (isCompany) {
+      // The API takes a company owner in the owner fields, marked by its identifier type.
+      Object.assign(data, {
+        person_role_id: '3',
+        property_owner_name: data.company_name.trim(),
+        property_owner_id_number: data.company_identifier.trim(),
+        property_owner_id_number_type_id: ID_NUMBER_TYPE_COMPANY,
+        property_owner_birth_date: null,
+        property_owner_nationality_id: null,
+        property_owner_gender: null,
+        property_owner_settlement_id: null,
+        property_owner_permanent_address: data.company_address.trim()
+      });
+    }
+    nextStep(data);
   };
 
   // Display loading indicator
@@ -823,79 +872,10 @@ const InsurerForm = ({
   const months = generateMonths();
   const days = generateDays();
 
-  // Handler for the owner address checkbox
-  const handleOwnerAddressCheckbox = (e) => {
-    const checked = e.target.checked;
-    setIsOwnerAddressSame(checked);
-    if (checked) {
-      // Copy property settlement and address
-      setInsurerData(prev => ({
-        ...prev,
-        property_owner_settlement_id: propertySettlement ? propertySettlement.id : '',
-        property_owner_permanent_address: insurerData.property_address || ''
-      }));
-      // Also update the input field for settlement
-      setPropertyOwnerSettlement(propertySettlement || null);
-      setPropertyOwnerSettlementInput(propertySettlement ? `${propertySettlement.name}, ${propertySettlement.post_code}` : '');
-    } else {
-      // Clear owner settlement and address
-      setInsurerData(prev => ({
-        ...prev,
-        property_owner_settlement_id: '',
-        property_owner_permanent_address: ''
-      }));
-      setPropertyOwnerSettlement(null);
-      setPropertyOwnerSettlementInput('');
-    }
-  };
-
-  // Handlers for insurer address checkboxes
-  const handleInsurerAddressSameAsProperty = (e) => {
-    const checked = e.target.checked;
-    setIsInsurerAddressSameAsProperty(checked);
-    if (checked) {
-      setIsInsurerAddressSameAsOwner(false);
-      setInsurerData(prev => ({
-        ...prev,
-        insurer_settlement_id: propertySettlement ? propertySettlement.id : '',
-        permanent_address: insurerData.property_address || ''
-      }));
-      setSettlementInput(propertySettlement ? `${propertySettlement.name}, ${propertySettlement.post_code}` : '');
-    } else {
-      setInsurerData(prev => ({
-        ...prev,
-        insurer_settlement_id: '',
-        permanent_address: ''
-      }));
-      setSettlementInput('');
-    }
-  };
-  const handleInsurerAddressSameAsOwner = (e) => {
-    const checked = e.target.checked;
-    setIsInsurerAddressSameAsOwner(checked);
-    if (checked) {
-      setIsInsurerAddressSameAsProperty(false);
-      setInsurerData(prev => ({
-        ...prev,
-        insurer_settlement_id: insurerData.property_owner_settlement_id || '',
-        permanent_address: insurerData.property_owner_permanent_address || ''
-      }));
-      // propertyOwnerSettlementInput is already managed by effect
-      setSettlementInput(propertyOwnerSettlementInput || '');
-    } else {
-      setInsurerData(prev => ({
-        ...prev,
-        insurer_settlement_id: '',
-        permanent_address: ''
-      }));
-      setSettlementInput('');
-    }
-  };
-
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       <Typography variant="h5" gutterBottom color="white" sx={{ fontWeight: 'medium', mb: 3 }}>
-        Допълнителни данни
+        Данни за полицата
       </Typography>
       {/* Date Picker Dialog */}
       <Dialog
@@ -1016,78 +996,141 @@ const InsurerForm = ({
         </DialogContent>
       </Dialog>
 
-      <div className="bg-white/10 p-5 sm:p-6 rounded-xl mb-5 sm:mb-6 border border-white/20">
-        <h3 className="text-lg font-medium text-white mb-3 sm:mb-4">
-          Данни за имота
-        </h3>
-
-        <div className="space-y-4">
-          {/* Property Settlement (readonly) */}
-          <div>
-            <label htmlFor="property_settlement" className="block text-sm font-medium text-white mb-1">
-              Населено място
+      <fieldset className="rounded-xl border border-white/30 p-4 sm:p-5">
+        <legend className="px-2 text-lg font-semibold">Чий е имотът?</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {[
+            ['1', 'Мой имот'],
+            ['3', 'Имот на друг човек'],
+            ['company', 'Имот на фирма']
+          ].map(([value, label]) => (
+            <label key={value} className="cursor-pointer">
+              <input type="radio" name="person_role_id" value={value}
+                checked={insurerData.person_role_id === value}
+                onChange={() => {
+                  setErrors([]);
+                  setInvalidFields([]);
+                  setInsurerData(previous => ({
+                    ...previous,
+                    person_role_id: value,
+                    ...(value !== '3' && previous.insurerAddressSource === 'owner' ? { insurerAddressSource: '' } : {})
+                  }));
+                }}
+                className="peer sr-only" />
+              <span className="flex min-h-[44px] items-center justify-center rounded-lg border border-white/50 px-3 py-2 text-center font-medium peer-checked:bg-white peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-white">
+                {label}
+              </span>
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                id="property_settlement"
-                value={propertySettlement ? `${propertySettlement.name}, ${propertySettlement.post_code}` : ''}
-                readOnly
-                className="block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black bg-gray-100 border-gray-300"
-              />
-            </div>
-          </div>
-
-          {/* Property Address */}
-          <div>
-            <label htmlFor="property_address" className="block text-sm font-medium text-white mb-1">
-              Точен адрес на имота <span className="text-red-300">*</span>
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                id="property_address"
-                name="property_address"
-                value={insurerData.property_address || ''}
-                onChange={handleChange}
-                placeholder="Въведете Точен адрес на имота"
-                required
-                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('property_address') ? 'border-error' : 'border-gray-300'}`}
-              />
-              {isFieldInvalid('property_address') && <ErrorIcon />}
-            </div>
-          </div>
-
-          {/* Property Additional Info */}
-          <div>
-            <label htmlFor="property_additional_info" className="block text-sm font-medium text-white mb-1">
-              Допълнителни пояснения
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                id="property_additional_info"
-                name="property_additional_info"
-                value={insurerData.property_additional_info || ''}
-                onChange={handleChange}
-                placeholder="Въведете допълнителни данни"
-                className="block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black border-gray-300"
-              />
-            </div>
-          </div>
+          ))}
         </div>
-      </div>
+      </fieldset>
+      {!insurerData.person_role_id && <p className="text-sm">Изберете вариант, за да видите кои данни са нужни.</p>}
+      {canFillRequest && <>
+      <section className="rounded-xl bg-white p-4 text-gray-900 sm:p-5">
+        <h3 className="text-lg font-semibold">Данни за имота</h3>
+        <p className="mt-1 text-sm text-gray-700">
+          {propertySettlement && `${propertySettlement.name}, ${propertySettlement.post_code}`}
+        </p>
 
-      <div className="bg-white/10 p-5 sm:p-6 rounded-xl mb-5 sm:mb-6 border border-white/20">
-        <h3 className="text-lg font-medium text-white mb-3 sm:mb-4">
+        <div className="relative mt-3">
+          <label htmlFor="property_address" className="mb-1 block text-sm font-medium">
+            Точен адрес на имота <span className="text-primary">*</span>
+          </label>
+          <input
+            type="text"
+            id="property_address" data-address-field="property_address"
+            name="property_address"
+            value={insurerData.property_address || ''}
+            onChange={handleChange}
+            placeholder="Улица, номер, вход, етаж, апартамент"
+            required
+            className={`block min-h-11 w-full rounded-md text-base focus:border-primary focus:ring-primary ${isFieldInvalid('property_address') ? 'border-error' : 'border-gray-300'}`}
+          />
+        </div>
+
+        <details className="mt-2 text-sm" open={insurerData.property_additional_info ? true : undefined}>
+          <summary className="min-h-11 cursor-pointer py-3 font-medium text-primary">Допълнителни пояснения</summary>
+          <input
+            type="text"
+            aria-label="Допълнителни пояснения"
+            name="property_additional_info"
+            value={insurerData.property_additional_info || ''}
+            onChange={handleChange}
+            className="block min-h-11 w-full rounded-md border-gray-300 text-base focus:border-primary focus:ring-primary"
+          />
+        </details>
+      </section>
+
+      {propertyChecklistItems.length > 0 && (
+        <section className="rounded-xl bg-white p-4 text-gray-900 sm:p-5">
+          <h3 className="text-lg font-semibold">За сградата</h3>
+          <div className="mt-1 divide-y divide-gray-200">
+            {propertyChecklistItems.map(item => (
+              <div key={item.id} role="group" aria-labelledby={`building-question-${item.id}`}
+                className="grid gap-2 py-3 last:pb-0 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
+                <div className="flex items-center text-sm font-medium sm:text-base">
+                  <span id={`building-question-${item.id}`}>{item.name}</span>
+                  {item.description && (
+                    <InfoModal title={item.name} content={formatDescription(item.description)}
+                      icon={<EyeIcon className="h-4 w-4 text-primary"/>} />
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:w-40">
+                  {[[true, 'Да'], [false, 'Не']].map(([value, label]) => {
+                    const chosen = checkedItems[item.id] === value;
+                    return (
+                      <label key={label} className="cursor-pointer">
+                        <input type="radio" name={`building-${item.id}`} value={label}
+                          checked={chosen} onChange={() => handleChecklistChange(item.id, value)}
+                          className="peer sr-only" />
+                        <span className="relative flex min-h-11 items-center justify-center rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-800 peer-checked:border-primary peer-checked:bg-primary peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2">
+                          {chosen && <CheckCircle aria-hidden="true" fontSize="inherit" className="absolute left-2" />}
+                          {label}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {isCompany && (
+        <section className="rounded-xl bg-white p-4 text-gray-900 sm:p-5">
+          <h3 className="text-lg font-semibold">Данни за фирмата собственик</h3>
+          <div className="mt-3 space-y-3">
+            {[
+              ['company_name', 'Наименование на фирмата', ''],
+              ['company_identifier', 'ЕИК / БУЛСТАТ', ''],
+              ['company_address', 'Адрес на управление', 'Населено място, улица и номер']
+            ].map(([name, label, placeholder]) => (
+              <div key={name}>
+                <label htmlFor={name} className="mb-1 block text-sm font-medium">
+                  {label} <span className="text-primary">*</span>
+                </label>
+                <input type="text" id={name} name={name} value={insurerData[name] || ''} onChange={handleChange}
+                  placeholder={placeholder} required aria-invalid={isFieldInvalid(name)}
+                  inputMode={name === 'company_identifier' ? 'numeric' : undefined}
+                  className={`block min-h-11 w-full rounded-md text-base focus:border-primary focus:ring-primary ${isFieldInvalid(name) ? 'border-error' : 'border-gray-300'}`} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {isOtherOwner && (
+      <div className="rounded-xl bg-white p-4 text-gray-900 sm:p-5">
+        <h3 className="text-lg font-semibold mb-3">
           Данни за собственика
         </h3>
 
         <div className="space-y-4">
           {/* Property Owner Name */}
           <div>
-            <label htmlFor="property_owner_name" className="block text-sm font-medium text-white mb-1">
-              Имена <span className="text-red-300">*</span>
+            <label htmlFor="property_owner_name" className="block text-sm font-medium mb-1">
+              Имена <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <input
@@ -1096,9 +1139,9 @@ const InsurerForm = ({
                 name="property_owner_name"
                 value={insurerData.property_owner_name || ''}
                 onChange={handleChange}
-                placeholder="Въведете имена на собственика"
+                placeholder="Имена по лична карта"
                 required
-                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('property_owner_name') ? 'border-error' : 'border-gray-300'}`}
+                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('property_owner_name') ? 'border-error' : 'border-gray-300'}`}
               />
               {isFieldInvalid('property_owner_name') && <ErrorIcon />}
             </div>
@@ -1106,8 +1149,8 @@ const InsurerForm = ({
 
            {/* Property Owner ID Number */}
            <div>
-            <label htmlFor="property_owner_id_number_type_id" className="block text-sm font-medium text-white mb-1">
-              ЕГН/ЛНЧ/БУЛСТАТ: <span className="text-red-300">*</span>
+            <label htmlFor="property_owner_id_number_type_id" className="block text-sm font-medium mb-1">
+              ЕГН / ЛНЧ <span className="text-primary">*</span>
             </label>
             <div className="flex items-center mt-1">
               <div className="relative w-1/3">
@@ -1116,7 +1159,7 @@ const InsurerForm = ({
                   name="property_owner_id_number_type_id"
                   value={insurerData.property_owner_id_number_type_id || ''}
                   onChange={handleChange}
-                  className={`appearance-none block w-full pl-3 pr-10 py-4 sm:py-2 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-l-md rounded-r-none text-black touch-manipulation`}
+                  className={`appearance-none block w-full pl-3 pr-10 min-h-11 py-2.5 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-l-md rounded-r-none text-black touch-manipulation`}
                   required
                 >
                   {idNumberTypeOptions.map(option => (
@@ -1131,11 +1174,13 @@ const InsurerForm = ({
                 <input
                   type="text"
                   id="property_owner_id_number"
+                  aria-label="Номер на собственика"
+                  inputMode="numeric"
                   name="property_owner_id_number"
                   value={insurerData.property_owner_id_number || ''}
                   onChange={handleChange}
                   required
-                  className={`pl-3 block w-full rounded-r-md border-l-0 shadow-sm focus:ring-primary focus:border-primary focus:z-10 py-4 sm:py-2 text-base sm:text-base text-black ${isFieldInvalid('property_owner_id_number') ? 'border-error' : 'border-gray-300'}`}
+                  className={`pl-3 block w-full rounded-r-md border-l-0 shadow-sm focus:ring-primary focus:border-primary focus:z-10 min-h-11 py-2.5 text-base text-black ${isFieldInvalid('property_owner_id_number') ? 'border-error' : 'border-gray-300'}`}
                 />
                 {isFieldInvalid('property_owner_id_number') && <ErrorIcon />}
               </div>
@@ -1147,8 +1192,8 @@ const InsurerForm = ({
             <>
               {/* Property Owner Birth Date */}
               <div>
-                <label htmlFor="property_owner_birth_date" className="block text-sm font-medium text-white mb-1">
-                  Дата на раждане <span className="text-red-300">*</span>
+                <label htmlFor="property_owner_birth_date" className="block text-sm font-medium mb-1">
+                  Дата на раждане <span className="text-primary">*</span>
                 </label>
                 <div className="relative">
                   <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1165,7 +1210,7 @@ const InsurerForm = ({
                     readOnly
                     placeholder="Изберете дата"
                     required
-                    className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black cursor-pointer ${isFieldInvalid('property_owner_birth_date') ? 'border-red-500' : 'border-gray-300'}`}
+                    className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black cursor-pointer ${isFieldInvalid('property_owner_birth_date') ? 'border-red-500' : 'border-gray-300'}`}
                   />
                   {isFieldInvalid('property_owner_birth_date') && (
                     <ErrorIcon />
@@ -1175,8 +1220,8 @@ const InsurerForm = ({
 
               {/* Property Owner Nationality */}
               <div>
-                <label htmlFor="property_owner_nationality_id" className="block text-sm font-medium text-white mb-1">
-                  Националност <span className="text-red-300">*</span>
+                <label htmlFor="property_owner_nationality_id" className="block text-sm font-medium mb-1">
+                  Националност <span className="text-primary">*</span>
                 </label>
                 <div className="relative">
                   <select
@@ -1184,7 +1229,7 @@ const InsurerForm = ({
                     name="property_owner_nationality_id"
                     value={insurerData.property_owner_nationality_id || ''}
                     onChange={handleChange}
-                    className={`appearance-none mt-1 block w-full pl-3 pr-10 py-4 sm:py-2 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-md text-black touch-manipulation`}
+                    className={`appearance-none mt-1 block w-full pl-3 pr-10 min-h-11 py-2.5 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-md text-black touch-manipulation`}
                     required
                   >
                     <option value="">Изберете националност</option>
@@ -1201,16 +1246,16 @@ const InsurerForm = ({
               {/* Property Owner Gender */}
               <div>
                 <div className={`flex items-center space-x-4 ${isFieldInvalid('property_owner_gender') ? 'p-2 border border-red-500 rounded-md' : ''}`}>
-                  <label className="text-sm font-medium text-white">
-                    Пол <span className="text-red-300">*</span>
+                  <label className="text-sm font-medium">
+                    Пол <span className="text-primary">*</span>
                   </label>
                   <button
                     type="button"
                     onClick={() => handleChange({ target: { name: 'property_owner_gender', value: 'male' } })}
                     className={`px-5 py-3 sm:px-4 sm:py-2 rounded-md border ${
-                      insurerData.property_owner_gender === 'male' 
+                      insurerData.property_owner_gender === 'male'
                         ? 'bg-primary text-white border-primary' 
-                        : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
+                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
                     } transition-colors duration-200`}
                   >
                     Мъж
@@ -1219,9 +1264,9 @@ const InsurerForm = ({
                     type="button"
                     onClick={() => handleChange({ target: { name: 'property_owner_gender', value: 'female' } })}
                     className={`px-5 py-3 sm:px-4 sm:py-2 rounded-md border ${
-                      insurerData.property_owner_gender === 'female' 
+                      insurerData.property_owner_gender === 'female'
                         ? 'bg-primary text-white border-primary' 
-                        : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
+                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
                     } transition-colors duration-200`}
                   >
                     Жена
@@ -1232,26 +1277,15 @@ const InsurerForm = ({
             </>
           )}
 
-          {/* Checkbox: Address same as insured property */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 mt-3 mb-2">
-            <label htmlFor="owner-address-same-checkbox" className="flex items-center cursor-pointer w-full">
-              <input
-                  type="checkbox"
-                  id="owner-address-same-checkbox"
-                  checked={isOwnerAddressSame}
-                  onChange={handleOwnerAddressCheckbox}
-                  className="h-6 w-6 sm:h-5 sm:w-5 accent-primary border-white/50 rounded focus:ring-primary transition-all duration-150"
-              />
-              <span className="ml-3 text-white text-base sm:text-sm font-medium break-words">
-                Адресът е същия като на застрахования имот
-              </span>
-            </label>
-          </div>
-
+          <AddressChoices name="ownerAddressSource" title="Кой е постоянният адрес на собственика?"
+            choices={[[ 'property', 'Адресът на имота' ], [ 'other', 'Друг адрес' ]]}
+            value={ownerAddressChoice} onChange={handleChange} invalid={isFieldInvalid('ownerAddressSource')}
+            address={isOwnerAddressSame ? propertyAddressLabel : ''} />
+          {ownerAddressChoice === 'other' && <>
           {/* Property Owner Settlement */}
           <div className="relative" ref={propertyOwnerSettlementRef}>
-            <label htmlFor="property_owner_settlement_id" className="block text-sm font-medium text-white mb-1">
-              Населено място <span className="text-red-300">*</span>
+            <label htmlFor="property_owner_settlement_input" className="block text-sm font-medium mb-1">
+              Населено място <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1261,7 +1295,7 @@ const InsurerForm = ({
               </div>
               <input
                 type="text"
-                id="property_owner_settlement_input"
+                id="property_owner_settlement_input" data-address-field="property_owner_settlement_id"
                 value={propertyOwnerSettlementInput}
                 onChange={handlePropertyOwnerSettlementInputChange}
                 onFocus={() => setShowPropertyOwnerSettlementOptions(true)}
@@ -1271,7 +1305,7 @@ const InsurerForm = ({
                   }
                 }}
                 placeholder="Въведете населено място"
-                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('property_owner_settlement_id') ? 'border-red-500' : 'border-gray-300'}`}
+                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('property_owner_settlement_id') ? 'border-red-500' : 'border-gray-300'}`}
                 autoComplete="off"
                 required
               />
@@ -1281,13 +1315,14 @@ const InsurerForm = ({
             {showPropertyOwnerSettlementOptions && filteredPropertyOwnerSettlements.length > 0 && (
               <div className="absolute z-10 mt-1 w-full bg-white shadow-lg max-h-48 sm:max-h-60 rounded-md py-1 text-sm sm:text-base overflow-auto focus:outline-none text-black">
                 {filteredPropertyOwnerSettlements.map(settlement => (
-                  <div
+                  <button
+                    type="button"
                     key={settlement.id}
                     onClick={() => handlePropertyOwnerSettlementSelect(settlement)}
-                    className="cursor-pointer select-none relative py-4 sm:py-3 px-4 sm:pl-10 sm:pr-4 hover:bg-gray-100 active:bg-gray-200 touch-manipulation border-b border-gray-100 last:border-b-0"
+                    className="block w-full text-left cursor-pointer select-none relative py-4 sm:py-3 px-4 sm:pl-10 sm:pr-4 hover:bg-gray-100 active:bg-gray-200 touch-manipulation border-b border-gray-100 last:border-b-0"
                   >
-                    {settlement.name}
-                  </div>
+                    {settlement.label ?? settlement.name}
+                  </button>
                 ))}
               </div>
             )}
@@ -1295,59 +1330,39 @@ const InsurerForm = ({
 
           {/* Property Owner Permanent Address */}
           <div>
-            <label htmlFor="property_owner_permanent_address" className="block text-sm font-medium text-white mb-1">
-              Постоянен адрес <span className="text-red-300">*</span>
+            <label htmlFor="property_owner_permanent_address" className="block text-sm font-medium mb-1">
+              Постоянен адрес <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <input
                 type="text"
-                id="property_owner_permanent_address"
+                id="property_owner_permanent_address" data-address-field="property_owner_permanent_address"
                 name="property_owner_permanent_address"
                 value={insurerData.property_owner_permanent_address || ''}
                 onChange={handleChange}
                 placeholder="Въведете постоянен адрес"
                 required
-                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('property_owner_permanent_address') ? 'border-error' : 'border-gray-300'}`}
+                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('property_owner_permanent_address') ? 'border-error' : 'border-gray-300'}`}
               />
               {isFieldInvalid('property_owner_permanent_address') && <ErrorIcon />}
             </div>
           </div>
+          </>}
         </div>
       </div>
 
-      <div className="bg-white/10 p-5 sm:p-6 rounded-xl mb-5 sm:mb-6 border border-white/20">
-        <h3 className="text-lg font-medium text-white mb-3 sm:mb-4">
-          Данни за застраховащия
+      )}
+
+      <div className="rounded-xl bg-white p-4 text-gray-900 sm:p-5">
+        <h3 className="text-lg font-semibold mb-3">
+          {isOwner ? 'Вашите данни' : isCompany ? 'Данни за представляващия' : 'Вашите данни'}
         </h3>
 
+        {isOtherOwner && <p className="-mt-2 mb-3 text-sm text-gray-700">Вие сключвате застраховката.</p>}
         <div className="space-y-4">
-          {/* Personal information */}
           <div>
-            <label htmlFor="person_role_id" className="block text-sm font-medium text-white mb-1">
-              В качеството на <span className="text-red-300">*</span>
-            </label>
-            <div className="relative">
-              <select
-                id="person_role_id"
-                name="person_role_id"
-                value={insurerData.person_role_id}
-                onChange={handleChange}
-                className={`appearance-none mt-1 block w-full pl-3 pr-10 py-4 sm:py-2 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-md text-black touch-manipulation`}
-                required
-              >
-                {personRoleOptions.map(option => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-              {isFieldInvalid('person_role_id') && <ErrorIcon paddingRight="pr-10" />}
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="full_name" className="block text-sm font-medium text-white mb-1">
-              Имена <span className="text-red-300">*</span>
+            <label htmlFor="full_name" className="block text-sm font-medium mb-1">
+              Имена <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <input
@@ -1356,17 +1371,17 @@ const InsurerForm = ({
                 name="full_name"
                 value={insurerData.full_name}
                 onChange={handleChange}
-                placeholder="Въведете имена на застраховащия"
+                placeholder="Имена по лична карта"
                 required
-                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('full_name') ? 'border-error' : 'border-gray-300'}`}
+                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('full_name') ? 'border-error' : 'border-gray-300'}`}
               />
               {isFieldInvalid('full_name') && <ErrorIcon />}
             </div>
           </div>
 
           <div>
-            <label htmlFor="id_number_type_id" className="block text-sm font-medium text-white mb-1">
-              ЕГН/ЛНЧ/БУЛСТАТ: <span className="text-red-300">*</span>
+            <label htmlFor="id_number_type_id" className="block text-sm font-medium mb-1">
+              ЕГН / ЛНЧ <span className="text-primary">*</span>
             </label>
             <div className="flex items-center mt-1">
               <div className="relative w-1/3">
@@ -1375,7 +1390,7 @@ const InsurerForm = ({
                   name="id_number_type_id"
                   value={insurerData.id_number_type_id}
                   onChange={handleChange}
-                  className={`appearance-none block w-full pl-3 pr-10 py-4 sm:py-2 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-l-md rounded-r-none text-black touch-manipulation`}
+                  className={`appearance-none block w-full pl-3 pr-10 min-h-11 py-2.5 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-l-md rounded-r-none text-black touch-manipulation`}
                   required
                 >
                   {idNumberTypeOptions.map(option => (
@@ -1390,15 +1405,17 @@ const InsurerForm = ({
                 <input
                   type="text"
                   id="id_number"
+                  aria-label="Номер на застраховащия"
+                  inputMode="numeric"
                   name="id_number"
                   value={insurerData.id_number}
                   onChange={handleChange}
                   required
-                  className={`pl-3 block w-full rounded-r-md border-l-0 shadow-sm focus:ring-primary focus:border-primary focus:z-10 py-4 sm:py-2 text-base sm:text-base text-black ${isFieldInvalid('id_number') ? 'border-error' : 'border-gray-300'}`}
+                  className={`pl-3 block w-full rounded-r-md border-l-0 shadow-sm focus:ring-primary focus:border-primary focus:z-10 min-h-11 py-2.5 text-base text-black ${isFieldInvalid('id_number') ? 'border-error' : 'border-gray-300'}`}
                 />
                 {isFieldInvalid('id_number') && <ErrorIcon />}
               </div>
-            </div> 
+            </div>
           </div>
 
           {/* Additional fields for ЛНЧ (id = 2) and Паспорт № (id = 3) */}
@@ -1406,8 +1423,8 @@ const InsurerForm = ({
             <>
               {/* Birth Date */}
               <div>
-                <label htmlFor="birth_date" className="block text-sm font-medium text-white mb-1">
-                  Дата на раждане <span className="text-red-300">*</span>
+                <label htmlFor="birth_date" className="block text-sm font-medium mb-1">
+                  Дата на раждане <span className="text-primary">*</span>
                 </label>
                 <div className="relative">
                   <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1424,7 +1441,7 @@ const InsurerForm = ({
                     readOnly
                     placeholder="Изберете дата"
                     required
-                    className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black cursor-pointer ${isFieldInvalid('birth_date') ? 'border-red-500' : 'border-gray-300'}`}
+                    className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black cursor-pointer ${isFieldInvalid('birth_date') ? 'border-red-500' : 'border-gray-300'}`}
                   />
                   {isFieldInvalid('birth_date') && <ErrorIcon />}
                 </div>
@@ -1432,8 +1449,8 @@ const InsurerForm = ({
 
               {/* Nationality */}
               <div>
-                <label htmlFor="insurer_nationality_id" className="block text-sm font-medium text-white mb-1">
-                  Националност <span className="text-red-300">*</span>
+                <label htmlFor="insurer_nationality_id" className="block text-sm font-medium mb-1">
+                  Националност <span className="text-primary">*</span>
                 </label>
                 <div className="relative">
                   <select
@@ -1441,7 +1458,7 @@ const InsurerForm = ({
                     name="insurer_nationality_id"
                     value={insurerData.insurer_nationality_id}
                     onChange={handleChange}
-                    className={`appearance-none mt-1 block w-full pl-3 pr-10 py-4 sm:py-2 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-md text-black touch-manipulation`}
+                    className={`appearance-none mt-1 block w-full pl-3 pr-10 min-h-11 py-2.5 text-base sm:text-base border-gray-300 focus:outline-none focus:ring-primary focus:border-primary rounded-md text-black touch-manipulation`}
                     required
                   >
                     <option value="">Изберете националност</option>
@@ -1458,16 +1475,16 @@ const InsurerForm = ({
               {/* Gender */}
               <div>
                 <div className={`flex items-center space-x-4 ${isFieldInvalid('gender') ? 'p-2 border border-red-500 rounded-md' : ''}`}>
-                  <label className="text-sm font-medium text-white">
-                    Пол <span className="text-red-300">*</span>
+                  <label className="text-sm font-medium">
+                    Пол <span className="text-primary">*</span>
                   </label>
                   <button
                     type="button"
                     onClick={() => handleChange({ target: { name: 'gender', value: 'male' } })}
                     className={`px-5 py-3 sm:px-4 sm:py-2 rounded-md border ${
-                      insurerData.gender === 'male' 
+                      insurerData.gender === 'male'
                         ? 'bg-primary text-white border-primary' 
-                        : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
+                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
                     } transition-colors duration-200`}
                   >
                     Мъж
@@ -1476,9 +1493,9 @@ const InsurerForm = ({
                     type="button"
                     onClick={() => handleChange({ target: { name: 'gender', value: 'female' } })}
                     className={`px-5 py-3 sm:px-4 sm:py-2 rounded-md border ${
-                      insurerData.gender === 'female' 
+                      insurerData.gender === 'female'
                         ? 'bg-primary text-white border-primary' 
-                        : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
+                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
                     } transition-colors duration-200`}
                   >
                     Жена
@@ -1489,39 +1506,15 @@ const InsurerForm = ({
             </>
           )}
 
-          {/* Checkboxes for insurer address - moved below permanent_address */}
-          <div className="flex flex-col gap-3 mt-3 mb-4 sm:mb-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:gap-x-8 gap-y-2">
-              <label htmlFor="insurer-address-same-property" className="flex items-center cursor-pointer w-full sm:w-auto">
-                <input
-                    type="checkbox"
-                    id="insurer-address-same-property"
-                    checked={isInsurerAddressSameAsProperty}
-                    onChange={handleInsurerAddressSameAsProperty}
-                    className="h-6 w-6 sm:h-5 sm:w-5 accent-primary border-white/50 rounded focus:ring-primary transition-all duration-150"
-                />
-                <span className="ml-3 text-white text-base sm:text-sm font-medium break-words">
-                  Адресът е същия като на застрахования имот
-                </span>
-              </label>
-              <label htmlFor="insurer-address-same-owner" className="flex items-center cursor-pointer w-full sm:w-auto">
-                <input
-                    type="checkbox"
-                    id="insurer-address-same-owner"
-                    checked={isInsurerAddressSameAsOwner}
-                    onChange={handleInsurerAddressSameAsOwner}
-                    className="h-6 w-6 sm:h-5 sm:w-5 accent-primary border-white/50 rounded focus:ring-primary transition-all duration-150"
-                />
-                <span className="ml-3 text-white text-base sm:text-sm font-medium break-words">
-                  Адресът е същия като на собственика
-                </span>
-              </label>
-            </div>
-          </div>
-
+          <AddressChoices name="insurerAddressSource" title="Кой е вашият постоянен адрес?"
+            choices={insurerAddressChoices} value={insurerAddressChoice} onChange={handleChange}
+            invalid={isFieldInvalid('insurerAddressSource')}
+            address={isInsurerAddressSameAsProperty ? propertyAddressLabel :
+              isInsurerAddressSameAsOwner ? ownerAddressLabel : insurerAddressChoice === 'owner' ? 'Довършете адреса на собственика по-горе.' : ''} />
+          {insurerAddressChoice === 'other' && <>
           <div className="relative" ref={settlementRef}>
-            <label htmlFor="insurer_settlement_id" className="block text-sm font-medium text-white mb-1">
-              Населено място <span className="text-red-300">*</span>
+            <label htmlFor="settlement_input" className="block text-sm font-medium mb-1">
+              Населено място <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1531,7 +1524,7 @@ const InsurerForm = ({
               </div>
               <input
                 type="text"
-                id="settlement_input"
+                id="settlement_input" data-address-field="insurer_settlement_id"
                 value={settlementInput}
                 onChange={handleSettlementInputChange}
                 onFocus={() => setShowSettlementOptions(true)}
@@ -1541,7 +1534,7 @@ const InsurerForm = ({
                   }
                 }}
                 placeholder="Въведете населено място"
-                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('insurer_settlement_id') ? 'border-red-500' : 'border-gray-300'}`}
+                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('insurer_settlement_id') ? 'border-red-500' : 'border-gray-300'}`}
                 autoComplete="off"
                 required
               />
@@ -1551,40 +1544,43 @@ const InsurerForm = ({
             {showSettlementOptions && filteredSettlements.length > 0 && (
               <div className="absolute z-10 mt-1 w-full bg-white shadow-lg max-h-48 sm:max-h-60 rounded-md py-1 text-sm sm:text-base overflow-auto focus:outline-none text-black">
                 {filteredSettlements.map(settlement => (
-                  <div
+                  <button
+                    type="button"
                     key={settlement.id}
                     onClick={() => handleSettlementSelect(settlement)}
-                    className="cursor-pointer select-none relative py-4 sm:py-3 px-4 sm:pl-10 sm:pr-4 hover:bg-gray-100 active:bg-gray-200 touch-manipulation border-b border-gray-100 last:border-b-0"
+                    className="block w-full text-left cursor-pointer select-none relative py-4 sm:py-3 px-4 sm:pl-10 sm:pr-4 hover:bg-gray-100 active:bg-gray-200 touch-manipulation border-b border-gray-100 last:border-b-0"
                   >
-                    {settlement.name}
-                  </div>
+                    {settlement.label ?? settlement.name}
+                  </button>
                 ))}
               </div>
             )}
           </div>
 
           <div>
-            <label htmlFor="permanent_address" className="block text-sm font-medium text-white mb-1">
-              Постоянен адрес <span className="text-red-300">*</span>
+            <label htmlFor="permanent_address" className="block text-sm font-medium mb-1">
+              Постоянен адрес <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <input
                 type="text"
-                id="permanent_address"
+                id="permanent_address" data-address-field="permanent_address"
                 name="permanent_address"
                 value={insurerData.permanent_address}
                 onChange={handleChange}
                 placeholder="Въведете постоянен адрес"
                 required
-                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('permanent_address') ? 'border-error' : 'border-gray-300'}`}
+                className={`block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('permanent_address') ? 'border-error' : 'border-gray-300'}`}
               />
               {isFieldInvalid('permanent_address') && <ErrorIcon />}
             </div>
           </div>
 
+          </>}
+
           <div>
-            <label htmlFor="phone" className="block text-sm font-medium text-white mb-1">
-              Телефон <span className="text-red-300">*</span>
+            <label htmlFor="phone" className="block text-sm font-medium mb-1">
+              Телефон <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1600,15 +1596,15 @@ const InsurerForm = ({
                 onChange={handleChange}
                 placeholder="Въведете телефон"
                 required
-                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('phone') ? 'border-red-500' : 'border-gray-300'}`}
+                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('phone') ? 'border-red-500' : 'border-gray-300'}`}
               />
               {isFieldInvalid('phone') && <ErrorIcon />}
             </div>
           </div>
 
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-white mb-1">
-              Имейл <span className="text-red-300">*</span>
+            <label htmlFor="email" className="block text-sm font-medium mb-1">
+              Имейл <span className="text-primary">*</span>
             </label>
             <div className="relative">
               <div className="absolute top-1/2 transform -translate-y-1/2 left-0 pl-3 flex items-center pointer-events-none">
@@ -1625,66 +1621,16 @@ const InsurerForm = ({
                 onChange={handleChange}
                 placeholder="Въведете имейл"
                 required
-                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary py-4 sm:py-2 sm:text-sm text-black ${isFieldInvalid('email') ? 'border-red-500' : 'border-gray-300'}`}
+                className={`pl-10 block w-full rounded-md shadow-sm focus:ring-primary focus:border-primary min-h-11 py-2.5 text-base text-black ${isFieldInvalid('email') ? 'border-red-500' : 'border-gray-300'}`}
               />
               {isFieldInvalid('email') && <ErrorIcon />}
             </div>
           </div>
-          {/*<div className="border-t border-white/10 mt-3 sm:mt-4"></div>*/}
         </div>
 
-        {propertyChecklistItems.length > 0 && (
-          <div className="mt-5 sm:mt-6">
-            <div className="bg-white/5 rounded-lg px-4 sm:px-4">
-              {/* Property checklist items - mobile optimized */}
-              <div className="space-y-3 sm:space-y-1">
-                {propertyChecklistItems.map(item => (
-                  <div key={item.id} className="flex flex-col sm:flex-row sm:justify-between sm:items-center border-b border-white/10 py-3 sm:py-2">
-                    <div className="text-white text-base sm:text-base pr-2 flex-1 mb-2 sm:mb-0 font-medium flex items-center">
-                      {item.name}
-                      {item.description && (
-                        <InfoModal
-                          title={item.name}
-                          content={formatDescription(item.description)}
-                          icon={
-                            <EyeIcon
-                              className="text-accent h-4 w-4 ml-1"
-                            />
-                          }
-                        />
-                      )}
-                    </div>
-                    <div className="flex space-x-3 sm:space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => handleChecklistChange(item.id, true)}
-                        className={`px-5 sm:px-3 py-3 sm:py-1 rounded-md border text-base sm:text-sm flex-1 sm:flex-none ${
-                          checkedItems[item.id] === true 
-                            ? 'bg-primary text-white border-primary' 
-                            : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
-                        } transition-colors duration-200 min-w-[80px] sm:min-w-0`}
-                      >
-                        Да
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleChecklistChange(item.id, false)}
-                        className={`px-5 sm:px-3 py-3 sm:py-1 rounded-md border text-base sm:text-sm flex-1 sm:flex-none ${
-                          checkedItems[item.id] === false 
-                            ? 'bg-primary text-white border-primary' 
-                            : 'bg-white/10 text-white border-white/30 hover:bg-white/20'
-                        } transition-colors duration-200 min-w-[80px] sm:min-w-0`}
-                      >
-                        Не
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+
       </div>
+      </>}
 
       {errors.length > 0 && (
         <div className="mb-4">
@@ -1695,14 +1641,15 @@ const InsurerForm = ({
         </div>
       )}
 
+      {canFillRequest && !areAllItemsChecked() && <p className="text-sm text-white">Отговорете на въпросите в „За сградата“, за да продължите.</p>}
       <div className="flex flex-col sm:flex-row justify-between gap-4 sm:gap-0 mt-6 sm:mt-6">
         <BackButton onClick={prevStep} className="order-2 sm:order-1 py-4 sm:py-3 min-h-[60px] sm:min-h-[48px] text-base" />
-        {areAllItemsChecked() && (
-          <ProceedButton
-            type="submit"
-            className="order-1 sm:order-2 py-4 sm:py-3 min-h-[60px] sm:min-h-[48px] text-base"
-          />
-        )}
+        {canFillRequest && <ProceedButton
+          type="submit"
+          disabled={!areAllItemsChecked()}
+          text="Към преглед на заявката"
+          className="order-1 sm:order-2 py-4 sm:py-3 min-h-[60px] sm:min-h-[48px] text-base"
+        />}
       </div>
     </form>
   );

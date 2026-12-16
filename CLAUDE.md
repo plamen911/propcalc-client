@@ -25,11 +25,15 @@ npm run preview  # Preview production build
 The app is a 5-step wizard form controlled by `MultiStepForm.jsx`:
 1. **EstateDataForm** - Property location, type, subtype, area
 2. **CoveredRisksForm** - Insurance package selection (predefined or custom)
-3. **TariffPreviewForm** - Review selected tariff/coverage
-4. **InsurerForm** - Personal/contact information
-5. **OrderPreviewForm** - Final review and submission
+3. **TariffPreviewForm** - Review selected tariff/coverage; download, share or email the quote PDF (`QuotePdfActions`)
+4. **InsurerForm** - Whose property it is (own, another person's, a company's), then personal/contact information
+5. **OrderPreviewForm** - Final review, submission and the confirmation screen with the filled service contract
 
-State is lifted to `MultiStepForm` and passed down to each step. Form navigation uses animated transitions (`nextStep`/`prevStep`).
+State is lifted to `MultiStepForm` and passed down to each step. `nextStep`/`prevStep` go through the browser history, so the Back button moves one step back; going forward always passes the active step's validation.
+
+An order counts as placed once the API returns 201 with a `code`. `mandate_pdf` (Base64 contract) may be null; never show that as a failed order, or the customer submits it twice.
+
+A `#oferta=…` link (`utils/quote-transfer.js`) carries a whole quote in the URL; `App.jsx` then shows only the quote page instead of the form.
 
 ### Authentication
 Anonymous JWT authentication via `AuthService` (`src/services/auth.js`):
@@ -46,11 +50,13 @@ See `src/TOKEN_REFRESH_README.md` for detailed token refresh documentation.
 - Admin Panel: `https://propcalc-admin.pages.dev/`
 - Local dev: Comment out production URL and use `https://127.0.0.1:8000/`
 - Initial form data fetched once on mount and stored in `window.initialFormData` (read globally by step components rather than threaded through props)
-- Interceptors live in `auth.js` (imported for side effects via `MultiStepForm`): a request interceptor attaches the `Bearer` token; a response interceptor catches 401s, calls `loginAnonymous()`, and retries the original request once (guarded by `originalRequest._retry`).
+- `services/settlements-api.js` and `services/estate-subtypes-api.js` wrap the lookups and return display names; use them instead of calling those endpoints directly.
+- Interceptors live in `auth.js` (imported for side effects via `App` and `MultiStepForm`): a request interceptor attaches the `Bearer` token; a response interceptor catches 401s, calls `loginAnonymous()`, and retries the original request once (guarded by `originalRequest._retry`).
 
 ### Business Logic (`src/services/`, `src/utils/`)
-- `services/calc-statistics.js` (`CalcStatisticsService.calculate`) - Pure premium math: applies regular discount, tax percent, and optional promo discount; returns premium/discount/tax/total breakdown. All amounts rounded to 2 decimals.
-- `utils/helpers.js` - Domain rules: `isSolarByEstateTypeApplicable` (true when `estate_type_id === '4'`), `getSolarClauseId` (returns `3`), `isClauseWithCheckbox` (clauses `6, 14, 15, 16`).
+- `services/calc-statistics.js` (`CalcStatisticsService.calculate`) - Pure premium math: applies regular discount, tax percent, and optional promo discount; returns premium/discount/tax/total breakdown. Components call `forTariff(tariff, promoDiscount)`, which uses the API's own figures for a custom package. All amounts rounded to 2 decimals.
+- `utils/helpers.js` - Domain rules: `isSolarByEstateTypeApplicable` (true when `estate_type_id === '4'`), `getSolarClauseId` (returns `3`), `isClauseWithCheckbox` (clauses `6, 14, 15, 16`), `getFloodClauseIds` (`4, 5`; their sums are capped at clause 1), `ID_NUMBER_TYPE_COMPANY` (`'3'`, БУЛСТАТ: the owner is a company).
+- `config/estate-labels.js` - Customer-facing names for estate subtypes and the area hints, keyed by API id.
 - `utils/formatters.jsx` - `formatCurrency` uses `bg-BG` locale; `formatDescription` converts newlines to `<br />`.
 
 ### Styling
