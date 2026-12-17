@@ -27,11 +27,11 @@ The app is a 5-step wizard form controlled by `MultiStepForm.jsx`:
 2. **CoveredRisksForm** - Insurance package selection (predefined or custom)
 3. **TariffPreviewForm** - Review selected tariff/coverage; download, share or email the quote PDF (`QuotePdfActions`)
 4. **InsurerForm** - Whose property it is (own, another person's, a company's), then personal/contact information
-5. **OrderPreviewForm** - Final review, submission and the confirmation screen with the filled service contract
+5. **OrderPreviewForm** - Final review, submission and the confirmation screen
 
 State is lifted to `MultiStepForm` and passed down to each step. `nextStep`/`prevStep` go through the browser history, so the Back button moves one step back; going forward always passes the active step's validation.
 
-An order counts as placed once the API returns 201 with a `code`. `mandate_pdf` (Base64 contract) may be null; never show that as a failed order, or the customer submits it twice.
+An order counts as placed once the API returns 201 with a `code`. `mandate_pdf` (Base64 contract) may be null and is not shown on the confirmation screen; never treat a missing one as a failed order, or the customer submits it twice.
 
 A `#oferta=…` link (`utils/quote-transfer.js`) carries a whole quote in the URL; `App.jsx` then shows only the quote page instead of the form.
 

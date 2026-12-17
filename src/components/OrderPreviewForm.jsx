@@ -14,7 +14,6 @@ import ProceedButton from './ui/ProceedButton.jsx';
 import CheckIcon from './ui/CheckIcon.jsx';
 import EstateSubtypeLabel from './ui/EstateSubtypeLabel.jsx';
 import BrokerMandatePreview from './ui/BrokerMandatePreview.jsx';
-import CompletedBrokerMandate from './ui/CompletedBrokerMandate.jsx';
 import api from '../services/api';
 import { getEstateSubtypes } from '../services/estate-subtypes-api';
 import { getSettlements } from '../services/settlements-api';
@@ -339,12 +338,6 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
           <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-gray-700 sm:text-base">
             Благодарим ви за доверието. Ще се свържем с вас по телефон или имейл, за да уточним плащането и получаването на полицата.
           </p>
-
-          {policyData.mandate_pdf ? (
-            <CompletedBrokerMandate pdf={policyData.mandate_pdf} />
-          ) : (
-            <p className="mt-4 text-sm text-gray-700">Договорът за възлагане е в имейла с потвърждението на заявката.</p>
-          )}
 
           <div className="mt-5 border-t border-gray-200 pt-5">
             <img className="mx-auto h-auto w-36 sm:w-44" src={our_brand_logo} alt={our_broker_name} />
