@@ -266,7 +266,8 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
           // Property checklist items
           property_checklist_items: checkedItems,
           personal_data_consent: termsAccepted,
-          broker_mandate_confirmed: true
+          broker_mandate_confirmed: true,
+          broker_info_acknowledged: brokerInfoAcknowledged
         };
 
         if (selectedTariff) {
