@@ -18,6 +18,7 @@ const MultiStepForm = () => {
   const navigationPending = useRef(false);
   const navigationId = useRef(null);
   const formHeading = useRef(null);
+  const focusedStep = useRef(displayedStep);
 
   useEffect(() => {
     const id = Math.random().toString(36).slice(2);
@@ -44,6 +45,9 @@ const MultiStepForm = () => {
   }, []);
 
   useEffect(() => {
+    // Only a step change moves focus to the heading, not the initial page load.
+    if (focusedStep.current === displayedStep) return;
+    focusedStep.current = displayedStep;
     formHeading.current?.focus({ preventScroll: true });
     formHeading.current?.scrollIntoView({ block: 'start' });
   }, [displayedStep]);
@@ -381,7 +385,7 @@ const MultiStepForm = () => {
       {/* Header with title and step indicator - improved for mobile */}
       <div className="p-4 sm:p-6 md:p-8 border-b border-primary/30 flex flex-col sm:flex-row justify-between items-center gap-3 sm:gap-0">
         <div>
-          <h2 ref={formHeading} tabIndex={-1} className="text-xl sm:text-2xl font-medium text-center sm:text-left">
+          <h2 ref={formHeading} tabIndex={-1} className="focus:outline-none text-xl sm:text-2xl font-medium text-center sm:text-left">
             ЗАСТРАХОВКА ИМУЩЕСТВО
           </h2>
           <div className="text-sm text-white/70">
