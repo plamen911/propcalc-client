@@ -37,6 +37,8 @@ const documentRowClassName = 'flex items-center py-3 sm:py-2 text-primary hover:
 
 const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems, formData, currencySymbol, resetForm, promoCodeValid, promoDiscount, promoCodeId, policyData, setPolicyData, isSubmitting, setIsSubmitting }) => {
   const [termsAccepted, setTermsAccepted] = useState(false);
+  // The contract PDF is issued with this declaration already ticked, so it is required here
+  const [brokerInfoAcknowledged, setBrokerInfoAcknowledged] = useState(false);
   const [error, setError] = useState(null);
   const isSubmitted = Boolean(policyData);
   const confirmationHeading = useRef(null);
@@ -200,9 +202,20 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
     }
   };
 
+  const handleBrokerInfoChange = (event) => {
+    setBrokerInfoAcknowledged(event.target.checked);
+    if (event.target.checked && error) {
+      setError(null);
+    }
+  };
+
   const validateForm = () => {
-    if (!termsAccepted) {
-      setError('Поставете отметката.');
+    if (!termsAccepted || !brokerInfoAcknowledged) {
+      setError(!termsAccepted && !brokerInfoAcknowledged
+        ? 'Поставете двете отметки.'
+        : !termsAccepted
+          ? 'Поставете отметката за обработване на личните данни.'
+          : 'Поставете отметката за информацията по чл. 325 КЗ.');
       return false;
     }
     return true;
@@ -596,6 +609,19 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             />
             <label htmlFor="terms-checkbox" className="text-white text-sm sm:text-base leading-tight -mt-1 sm:mt-0">
               Съгласявам се {our_office_name} да обработва личните ми данни за застрахователно обслужване.
+            </label>
+          </div>
+
+          <div className="flex items-start mb-5 sm:mb-4 px-1 sm:px-0">
+            <input
+              type="checkbox"
+              id="broker-info-checkbox"
+              checked={brokerInfoAcknowledged}
+              onChange={handleBrokerInfoChange}
+              className="mt-0.5 sm:mt-1 mr-3 sm:mr-3 h-6 w-6 sm:h-4 sm:w-4 text-primary border-white/50 rounded focus:ring-primary"
+            />
+            <label htmlFor="broker-info-checkbox" className="text-white text-sm sm:text-base leading-tight -mt-1 sm:mt-0">
+              Декларирам, че съм запознат/а с предоставената информация по чл. 325 КЗ (в документите по-горе).
             </label>
           </div>
 
