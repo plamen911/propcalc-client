@@ -21,7 +21,7 @@ import { ID_NUMBER_TYPE_COMPANY } from '../utils/helpers';
 import ErrorDisplay from './ui/ErrorDisplay.jsx';
 import TariffPreview from "./ui/TariffPreview.jsx";
 import CalcStatisticsService from "../services/calc-statistics.js";
-import { our_broker_name, our_brand_logo, our_office_name, our_office_email, our_office_phone1, our_office_phone2 } from "../config/company.js";
+import { our_broker_name, our_brand_logo, our_office_name, our_office_phone1, our_office_phone2 } from "../config/company.js";
 
 // Styled Paper component for the preview section§
 const PreviewPaper = styled(Paper)(({ theme }) => ({
@@ -52,6 +52,8 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
   const [propertyOwnerSettlementData, setPropertyOwnerSettlementData] = useState(null);
   const [nationalityOptions, setNationalityOptions] = useState([]);
   const [documentLinks, setDocumentLinks] = useState([]);
+  // Editable in the admin panel; loaded by MultiStepForm before any step is shown.
+  const officeEmail = window.initialFormData?.our_office_email;
   const isCompanyOwner = insurerData?.property_owner_id_number_type_id === ID_NUMBER_TYPE_COMPANY;
 
   useEffect(() => {
@@ -343,7 +345,7 @@ const OrderPreviewForm = ({ prevStep, selectedTariff, insurerData, checkedItems,
             <img className="mx-auto h-auto w-36 sm:w-44" src={our_brand_logo} alt={our_broker_name} />
             <p className="mt-2 text-sm text-gray-700">Част от {our_office_name}</p>
             <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm font-medium text-primary">
-              <a href={`mailto:${our_office_email}`} className="break-all underline underline-offset-2">{our_office_email}</a>
+              {officeEmail && <a href={`mailto:${officeEmail}`} className="break-all underline underline-offset-2">{officeEmail}</a>}
               {[our_office_phone1, our_office_phone2].map(phone => (
                 <a key={phone} href={`tel:${phone.replace(/\s/g, '')}`} className="whitespace-nowrap underline underline-offset-2">{phone}</a>
               ))}

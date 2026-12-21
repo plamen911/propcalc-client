@@ -16,6 +16,7 @@ export const our_brand_logo = 'https://daike.eu/c/assets/logo.jpg';
 export const our_office_name = 'ДЖЕНЕРАЛ БРОКЕР КЛУБ ООД';
 
 // Contact details.
-export const our_office_email = 'general@zastrahovaite.com';
+// The email is not here: it is a setting in the admin panel, and comes with
+// /api/v1/form-data/initial-data.
 export const our_office_phone1 = '+359 892 391 959';
 export const our_office_phone2 = '+359 899 116 117';
