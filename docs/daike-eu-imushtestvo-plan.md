@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+**Status:** live since 2026-12-23.
+
 **Goal:** Clients open and stay on `https://daike.eu/imushtestvo/`.
 
 **Architecture:** The calculator stays in the Cloudflare Pages project `propcalc`. The messenger (`../daike-router`, live for Каското since 2026-12-23) shows it on daike.eu. Here only the fixed `/` addresses change; there it is one more name in the list.
@@ -66,26 +68,26 @@
 - [x] **Step 7:** `deploy.sh`: refuse uncommitted changes, run `npm test`, stop unless `dist/index.html` has `src="./assets/`, add `--branch=main` and `--dry-run`. Update the notes.
 - [x] **Step 8:** `npm test && npm run lint && ./deploy.sh --dry-run`, after committing `Let the calculator run from any folder`. Expected: all pass, nothing published.
 - [x] **Step 9:** Run the build behind the messenger's code on this computer, with real prices but orders and emails blocked, in Chromium and WebKit: steps 1–3, the offer link opens the same offer, no errors.
-- [ ] **Step 10: [ASK]** `./deploy.sh`. Then check `propcalc-dy7.pages.dev`: it opens, a price is calculated, and the logo and office email are shown.
+- [x] **Step 10: [ASK]** `./deploy.sh`. Then check `propcalc-dy7.pages.dev`: it opens, a price is calculated, and the logo and office email are shown.
 
 ### Task 2: A test address
 
 **Files:** in `daike-router`: `src/index.js`, `wrangler.jsonc`, `test/index.test.js`.
 
-- [ ] **Step 1:** Write the failing test: `/imushtestvo/assets/a.js` and `/imushtestvo-test/assets/a.js` come from `https://propcalc-dy7.pages.dev/assets/a.js`. Add both names to `calculators`. Only `daike.eu/imushtestvo-test*` gets a route.
-- [ ] **Step 2: [ASK]** Commit, `./deploy.sh`.
-- [ ] **Step 3:** Playwright at 375 and 1200px on `https://daike.eu/imushtestvo-test/`: steps 1–3 with real prices, the PDF offer loads, the offer link opens the same offer, Back returns one step, and no console errors. An offer link from pages.dev still opens there. No order and no email.
-- [ ] **Step 4:** Каското at `daike.eu/kaskoto/` still opens.
-- [ ] **Step 5:** Plamen, on a phone: a PDF offer, the offer by email to himself, one test order with its emails. Tell the office first.
+- [x] **Step 1:** Write the failing test: `/imushtestvo/assets/a.js` and `/imushtestvo-test/assets/a.js` come from `https://propcalc-dy7.pages.dev/assets/a.js`. Add both names to `calculators`. Only `daike.eu/imushtestvo-test*` gets a route.
+- [x] **Step 2: [ASK]** Commit, `./deploy.sh`.
+- [x] **Step 3:** Playwright at 375 and 1200px on `https://daike.eu/imushtestvo-test/`: steps 1–3 with real prices, the PDF offer loads, the offer link opens the same offer, Back returns one step, and no console errors. An offer link from pages.dev still opens there. No order and no email.
+- [x] **Step 4:** Каското at `daike.eu/kaskoto/` still opens.
+- [x] **Step 5:** Plamen, on a phone: a PDF offer, the offer by email to himself, one test order with its emails. Tell the office first.
 
 ### Task 3: Go live
 
-- [ ] **Step 1: [ASK]** In `daike-router`: add the route `daike.eu/imushtestvo*`, remove the test name and its route, publish, push. No redirect stands in front, so **this is the moment it goes live**.
-- [ ] **Step 2:** Repeat Task 2 steps 3 and 4 on `/imushtestvo/`. `/imushtestvo?fbclid=x` → `/imushtestvo/?fbclid=x`.
+- [x] **Step 1: [ASK]** In `daike-router`: add the route `daike.eu/imushtestvo*`, remove the test name and its route, publish, push. No redirect stands in front, so **this is the moment it goes live**.
+- [x] **Step 2:** Repeat Task 2 steps 3 and 4 on `/imushtestvo/`. `/imushtestvo?fbclid=x` → `/imushtestvo/?fbclid=x`.
 - [ ] **Step 3: [ASK]** A Redirect Rule „Имущество: short links“ to `https://daike.eu/imushtestvo/` (302, query string kept), for capital letters and common misspellings:
   `(lower(http.request.uri.path) in {"/imushtestvo" "/imushtestvo/" "/imushestvo" "/imushestvo/" "/imustestvo" "/imustestvo/"} and http.request.uri.path ne "/imushtestvo" and http.request.uri.path ne "/imushtestvo/")`
   If Teodor confirms it, also `"/dom" "/dom/"`.
-- [ ] **Step 4:** `deploy.sh` here also checks that `https://daike.eu/imushtestvo/` serves the new version, as in Каското.
+- [x] **Step 4:** `deploy.sh` here also checks that `https://daike.eu/imushtestvo/` serves the new version, as in Каското.
 
 **To go back:** remove the route in `daike-router/wrangler.jsonc` and publish. `propcalc-dy7.pages.dev` works all the time.
 

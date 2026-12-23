@@ -2,7 +2,8 @@
 
 This frontend is hosted on **Cloudflare Pages**.
 
-- **Live site:** https://propcalc-dy7.pages.dev/
+- **Live site:** https://daike.eu/imushtestvo/, shown by the Worker in `../daike-router`
+- **Pages address:** https://propcalc-dy7.pages.dev/
 - **Cloudflare project:** `propcalc` (Workers & Pages → propcalc)
 - **Build output:** `dist/` (static files produced by Vite)
 
@@ -77,7 +78,7 @@ npm run deploy        # same thing, via package.json
 3. Run `npm test` and `npm run build`.
 4. Run `npx wrangler pages deploy dist --project-name=propcalc --branch=main`.
    Without `--branch=main`, another git branch gives only a preview.
-5. Check that the site serves the new build.
+5. Check that both addresses serve the new build.
 
 ### Manual — the raw commands
 

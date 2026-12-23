@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Property insurance calculator frontend (React 18 + Vite) for Bulgarian market. Multi-step form that collects property data, insurance coverage options, and personal information to generate insurance quotes. Communicates with a Symfony REST API backend.
 
-**Live Demo:** https://propcalc-dy7.pages.dev/
+**Live:** https://daike.eu/imushtestvo/, the main address since 2026-12-23. The files are in the Cloudflare Pages project `propcalc` (https://propcalc-dy7.pages.dev/, still open), and the Worker in `../daike-router` shows them on daike.eu.
 
 ## Commands
 
@@ -18,7 +18,7 @@ npm test         # node --test: addresses, the offer link, the manifest
 npm run preview  # Preview production build
 ```
 
-> **Note:** The tests cover only what lets the build run in a folder (`base: './'`). It is going to `https://daike.eu/imushtestvo/`, shown there by `../daike-router`; see `docs/daike-eu-imushtestvo-plan.md`. Do not use addresses that begin with `/`.
+> **Note:** The tests cover only what lets the build run in a folder (`base: './'`). See `docs/daike-eu-imushtestvo-plan.md`. Do not use addresses that begin with `/`.
 
 ## Architecture
 

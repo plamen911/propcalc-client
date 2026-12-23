@@ -23,6 +23,7 @@ BUILD_DIR="dist"
 SKIP_BUILD="false"
 DRY_RUN="false"
 SITE="https://propcalc-dy7.pages.dev"
+MAIN="https://daike.eu/imushtestvo"   # what clients open; daike-router takes the files from SITE
 
 # --- parse args ---------------------------------------------------------
 for arg in "$@"; do
@@ -99,12 +100,17 @@ npx wrangler pages deploy "$BUILD_DIR" --project-name="$PROJECT_NAME" --branch=m
 # --- check --------------------------------------------------------------
 # The name of the script changes with its content, so it shows which build is live.
 script="$(grep -oE 'assets/index-[^"]+\.js' "$BUILD_DIR/index.html")"
-for attempt in 1 2 3 4 5 6; do
-  if [[ "$(curl -sS --fail --max-time 20 "$SITE/" || true)" == *"$script"* ]]; then
-    echo "✅ Done. Live at $SITE/"
-    exit 0
-  fi
-  [[ $attempt -eq 6 ]] || sleep 5
-done
-echo "✘ Published, but $SITE/ does not serve this build yet. Open it in a minute and check." >&2
-exit 1
+serves_build() {
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    if [[ "$(curl -sS --fail --max-time 20 "$1/" || true)" == *"$script"* ]]; then
+      echo "✅ Live at $1/"
+      return 0
+    fi
+    [[ $attempt -eq 6 ]] || sleep 5
+  done
+  return 1
+}
+serves_build "$SITE" || { echo "✘ Published, but $SITE/ does not serve this build yet. Open it in a minute and check." >&2; exit 1; }
+serves_build "$MAIN" || { echo "✘ $SITE/ has this build, but $MAIN/ does not show it. See daike-router." >&2; exit 1; }
+echo "For up to a minute some visitors may still get the previous build."

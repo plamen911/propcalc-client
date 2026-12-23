@@ -4,7 +4,7 @@
 Estate Calculator is a modern, user-friendly ReactJS application designed to calculate property insurance premiums. This frontend application provides a seamless multi-step form experience for users to input property details, select insurance coverage options, enter personal information, and review their insurance order.
 
 ## Live Demo
-Check out the live application: [https://propcalc-dy7.pages.dev/](https://propcalc-dy7.pages.dev/)
+Check out the live application: [https://daike.eu/imushtestvo/](https://daike.eu/imushtestvo/)
 
 ## Features
 - **Multi-step Form Process**: Intuitive 4-step form with smooth animations between steps
