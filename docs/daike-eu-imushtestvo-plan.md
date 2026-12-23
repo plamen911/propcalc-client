@@ -84,7 +84,7 @@
 
 - [x] **Step 1: [ASK]** In `daike-router`: add the route `daike.eu/imushtestvo*`, remove the test name and its route, publish, push. No redirect stands in front, so **this is the moment it goes live**.
 - [x] **Step 2:** Repeat Task 2 steps 3 and 4 on `/imushtestvo/`. `/imushtestvo?fbclid=x` → `/imushtestvo/?fbclid=x`.
-- [ ] **Step 3: [ASK]** A Redirect Rule „Имущество: short links“ to `https://daike.eu/imushtestvo/` (302, query string kept), for capital letters and common misspellings:
+- [x] **Step 3: [ASK]** A Redirect Rule „Имущество: short links“ to `https://daike.eu/imushtestvo/` (302, query string kept), for capital letters and common misspellings:
   `(lower(http.request.uri.path) in {"/imushtestvo" "/imushtestvo/" "/imushestvo" "/imushestvo/" "/imustestvo" "/imustestvo/"} and http.request.uri.path ne "/imushtestvo" and http.request.uri.path ne "/imushtestvo/")`
   If Teodor confirms it, also `"/dom" "/dom/"`.
 - [x] **Step 4:** `deploy.sh` here also checks that `https://daike.eu/imushtestvo/` serves the new version, as in Каското.
