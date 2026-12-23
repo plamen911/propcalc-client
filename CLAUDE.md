@@ -14,10 +14,11 @@ Property insurance calculator frontend (React 18 + Vite) for Bulgarian market. M
 npm run dev      # Start development server (http://localhost:5173)
 npm run build    # Production build (outputs to dist/)
 npm run lint     # Run ESLint over src/
+npm test         # node --test: addresses, the offer link, the manifest
 npm run preview  # Preview production build
 ```
 
-> **Note:** There is no test runner configured.
+> **Note:** The tests cover only what lets the build run in a folder (`base: './'`). It is going to `https://daike.eu/imushtestvo/`, shown there by `../daike-router`; see `docs/daike-eu-imushtestvo-plan.md`. Do not use addresses that begin with `/`.
 
 ## Architecture
 
@@ -40,7 +41,7 @@ Anonymous JWT authentication via `AuthService` (`src/services/auth.js`):
 - Auto-authenticates on form load via `loginAnonymous()`
 - Axios interceptors auto-attach tokens and handle 401s with automatic token refresh
 - Tokens expire after 1 hour; 401 responses trigger automatic re-authentication
-- Tokens stored in localStorage (`jwt_token`, `user`)
+- Tokens stored in localStorage (`imushtestvo_jwt_token`, `imushtestvo_user`): all calculators on daike.eu share it
 
 See `src/TOKEN_REFRESH_README.md` for detailed token refresh documentation.
 

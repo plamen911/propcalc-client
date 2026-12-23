@@ -1,8 +1,8 @@
 import api from './api';
 
-// Local storage keys
-const TOKEN_KEY = 'jwt_token';
-const USER_KEY = 'user';
+// Local storage keys. All calculators on daike.eu share the storage, so they carry the name.
+const TOKEN_KEY = 'imushtestvo_jwt_token';
+const USER_KEY = 'imushtestvo_user';
 
 /**
  * Authentication service for JWT authentication

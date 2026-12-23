@@ -63,7 +63,8 @@ export CLOUDFLARE_API_TOKEN=your_token_here
 ### Easiest — the deploy script
 
 ```bash
-./deploy.sh           # build + deploy
+./deploy.sh           # test + build + deploy
+./deploy.sh --dry-run # test + build only; publishes nothing
 npm run deploy        # same thing, via package.json
 
 ./deploy.sh --skip-build   # deploy the existing dist/ without rebuilding
@@ -72,14 +73,17 @@ npm run deploy        # same thing, via package.json
 `deploy.sh` will:
 1. Verify the **production** API URL is the active one in
    `src/services/api.js` (warns before shipping the local/dev URL).
-2. Run `npm run build`.
-3. Run `npx wrangler pages deploy dist --project-name=propcalc`.
+2. Stop if anything that goes into the build is not committed.
+3. Run `npm test` and `npm run build`.
+4. Run `npx wrangler pages deploy dist --project-name=propcalc --branch=main`.
+   Without `--branch=main`, another git branch gives only a preview.
+5. Check that the site serves the new build.
 
 ### Manual — the raw commands
 
 ```bash
 npm run build
-npx wrangler pages deploy dist --project-name=propcalc
+npx wrangler pages deploy dist --project-name=propcalc --branch=main
 ```
 
 ### Dashboard — no CLI

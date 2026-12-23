@@ -1,15 +1,14 @@
 {
-  "id": "/",
   "name": "Дайке – калкулатор имущество",
   "short_name": "Дайке",
   "lang": "bg",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "theme_color": "#8b2131",
   "background_color": "#f9fafb",
   "icons": [
-    { "src": "/daike-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/daike-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "daike-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "daike-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

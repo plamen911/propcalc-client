@@ -65,6 +65,9 @@ export function decodeQuote(encoded) {
   }
 }
 
+/** A link that opens the quote in the calculator shown at `page`, whichever folder that is. */
+export const quoteUrl = (encoded, page) => new URL('./' + quoteFragment + encoded, page).href;
+
 /** The quote in a shared „#oferta=“ link: null without one, { quote: null } for a broken one. */
 export function readQuotePage() {
   if (!window.location.hash.startsWith(quoteFragment)) return null;

@@ -4,7 +4,7 @@ import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import ShareIcon from '@mui/icons-material/Share';
 import SendIcon from '@mui/icons-material/Send';
 import api from '../services/api';
-import { decodeQuote, encodeQuote, pdfFilename, quoteFragment, quotePayload } from '../utils/quote-transfer.js';
+import { decodeQuote, encodeQuote, pdfFilename, quotePayload, quoteUrl } from '../utils/quote-transfer.js';
 
 const actionStyle = {
   color: 'inherit',
@@ -28,7 +28,7 @@ export default function QuotePdfActions({ quote, standalone = false }) {
   const [copyStatus, setCopyStatus] = useState('');
   const browserLinkField = useRef(null);
   const encoded = encodeQuote(quote);
-  const browserUrl = new URL('/' + quoteFragment + encoded, window.location.origin).href;
+  const browserUrl = quoteUrl(encoded, window.location.href);
 
   useEffect(() => {
     const controller = new AbortController();
