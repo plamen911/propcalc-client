@@ -49,7 +49,7 @@
 
 **Interfaces:** Produces `quoteUrl(encoded: string, page: string): string` in `quote-transfer.js`: the page's folder plus `#oferta=` and the offer.
 
-- [ ] **Step 1:** Add the script `"test": "node --test tests/"` and write the failing tests:
+- [x] **Step 1:** Add the script `"test": "node --test tests/"` and write the failing tests:
 
 | Test | Expected |
 |---|---|
@@ -58,14 +58,14 @@
 | `manifest.webmanifest` | `start_url` and `scope` are `./`, no `id`, no icon address begins with `/` |
 | `index.html` | canonical and `og:url` are `https://daike.eu/imushtestvo/` |
 
-- [ ] **Step 2:** `npm test`. Expected: all fail.
-- [ ] **Step 3:** Implement `quoteUrl`, and use it in `QuotePdfActions` with `window.location.href`. Change the manifest and add `base: './'`.
-- [ ] **Step 4:** `index.html`: canonical, `og:url`, `og:type` `website`, and `og:title` with the present title. No picture yet: Teodor has to send one.
-- [ ] **Step 5:** `auth.js`: the keys become `imushtestvo_jwt_token` and `imushtestvo_user`. Nothing is lost, because every opening of the page logs in again.
-- [ ] **Step 6:** Save `https://daike.eu/c/assets/logo.jpg` as `src/assets/daike-logo.jpg` and import it in `company.js`, so the logo does not depend on the Laravel site.
-- [ ] **Step 7:** `deploy.sh`: refuse uncommitted changes, run `npm test`, stop unless `dist/index.html` has `src="./assets/`, add `--branch=main` and `--dry-run`. Update the notes.
-- [ ] **Step 8:** `npm test && npm run lint && ./deploy.sh --dry-run`, after committing `Let the calculator run from any folder`. Expected: all pass, nothing published.
-- [ ] **Step 9:** Run the build behind the messenger's code on this computer, with a made-up API, in Chromium and WebKit: steps 1–3, the offer link opens the same offer, no errors.
+- [x] **Step 2:** `npm test`. Expected: all fail.
+- [x] **Step 3:** Implement `quoteUrl`, and use it in `QuotePdfActions` with `window.location.href`. Change the manifest and add `base: './'`.
+- [x] **Step 4:** `index.html`: canonical, `og:url`, `og:type` `website`, and `og:title` with the present title. No picture yet: Teodor has to send one.
+- [x] **Step 5:** `auth.js`: the keys become `imushtestvo_jwt_token` and `imushtestvo_user`. Nothing is lost, because every opening of the page logs in again.
+- [x] **Step 6:** Save `https://daike.eu/c/assets/logo.jpg` as `src/assets/daike-logo.jpg` and import it in `company.js`, so the logo does not depend on the Laravel site.
+- [x] **Step 7:** `deploy.sh`: refuse uncommitted changes, run `npm test`, stop unless `dist/index.html` has `src="./assets/`, add `--branch=main` and `--dry-run`. Update the notes.
+- [x] **Step 8:** `npm test && npm run lint && ./deploy.sh --dry-run`, after committing `Let the calculator run from any folder`. Expected: all pass, nothing published.
+- [x] **Step 9:** Run the build behind the messenger's code on this computer, with real prices but orders and emails blocked, in Chromium and WebKit: steps 1–3, the offer link opens the same offer, no errors.
 - [ ] **Step 10: [ASK]** `./deploy.sh`. Then check `propcalc-dy7.pages.dev`: it opens, a price is calculated, and the logo and office email are shown.
 
 ### Task 2: A test address
