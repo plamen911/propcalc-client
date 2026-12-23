@@ -91,7 +91,7 @@
 
 **To go back:** remove the route in `daike-router/wrangler.jsonc` and publish. `propcalc-dy7.pages.dev` works all the time.
 
-## Questions for Teodor
+## Answered on 2026-12-23
 
-1. Is `daike.eu/dom` wanted for print and phone calls?
-2. Which picture should Facebook and Viber show when the link is shared?
+1. `daike.eu/dom`: not for now.
+2. The picture for Facebook and Viber: `public/og-imushtestvo.jpg`, made from the calculator's own header.

@@ -1,6 +1,6 @@
 // The calculator is shown in a folder, daike.eu/imushtestvo/, where / is another site.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as quoteTransfer from '../src/utils/quote-transfer.js';
 
@@ -26,4 +26,8 @@ test('Google and Facebook get the main address', () => {
   const html = read('index.html');
   assert.ok(html.includes('<link rel="canonical" href="https://daike.eu/imushtestvo/" />'));
   assert.ok(html.includes('<meta property="og:url" content="https://daike.eu/imushtestvo/" />'));
+  for (const name of ['property="og:image"', 'name="twitter:image"']) {
+    assert.ok(html.includes(`<meta ${name} content="https://daike.eu/imushtestvo/og-imushtestvo.jpg" />`));
+  }
+  assert.ok(existsSync(new URL('../public/og-imushtestvo.jpg', import.meta.url)));
 });
